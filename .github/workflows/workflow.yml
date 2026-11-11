@@ -40,7 +40,7 @@ jobs:
           docker rm $CONTAINER || true
 
       - name: Start new container
-        run: docker run -d --name $CONTAINER -p $PORT:$PORT $IMAGE
+        run: docker run -d --restart unless-stopped --name $CONTAINER -p $PORT:$PORT $IMAGE
 
       - name: Cleanup old Images
         run: docker image prune -af
