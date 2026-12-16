@@ -24,3 +24,13 @@ The original backend remains in `server/` for comparison, but it does not provid
 
 ### View the demo here: https://word.es9.app
 # Happy Wordling!
+
+## Multiplayer sessions
+
+The room link identifies a room. Each tab keeps a separate membership in `sessionStorage`. Reloading, returning from another app, or losing the network reconnects gameplay and chat automatically. A fresh game snapshot restores progress. Chat is live only, so messages sent while disconnected are not replayed.
+
+In co-op, an away player keeps their score. If it is their turn, a teammate can take over the existing row without using a guess. Turns and restart votes skip offline players. Use **Leave Room** to release your seat. Closing a socket alone does not count as leaving.
+
+Rooms live in one running server process. There is no time limit for returning. The server retains up to 1,024 fully disconnected rooms per mode, evicting the oldest inactive room when that limit is exceeded. A server restart clears rooms.
+
+Run `npm run type:refactor` for the active TypeScript clients and `mvn -f server_refactor/pom.xml test` for server tests.

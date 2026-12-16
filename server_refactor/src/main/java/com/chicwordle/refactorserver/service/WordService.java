@@ -6,6 +6,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.LocalDate;
+import java.time.Duration;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -106,6 +107,7 @@ public class WordService {
         try {
             HttpClient client = HttpClient.newHttpClient();
             HttpRequest request = HttpRequest.newBuilder()
+                .timeout(Duration.ofSeconds(4))
                 .uri(URI.create(DICTIONARY_API + word.toLowerCase() + DICTIONARY_API_KEY))
                 .build();
 

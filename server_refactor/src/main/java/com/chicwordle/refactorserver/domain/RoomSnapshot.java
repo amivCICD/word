@@ -12,7 +12,6 @@ public record RoomSnapshot(
     PlayerState currentTurn,
     BoardState board,
     String revealedWord,
-    String debugWord,
     List<String> wordDefinition,
     List<String> resetConfirmedPlayerIds
 ) {

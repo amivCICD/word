@@ -38,6 +38,11 @@ public class RoomState {
         this.resetConfirmedPlayerIds = resetConfirmedPlayerIds;
     }
 
+    public RoomState withPlayers(List<PlayerState> updatedPlayers, int turnOrder) {
+        return new RoomState(roomId, wordLength, maxRows, List.copyOf(updatedPlayers), board,
+            turnOrder, status, solutionWord, wordDefinition, resetConfirmedPlayerIds);
+    }
+
     public String getRoomId() {
         return roomId;
     }

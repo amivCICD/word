@@ -10,7 +10,8 @@
     "css": "npx @tailwindcss/cli -i ./index.css -o ./style.css --watch",
     "multiCSS": "npm run css",
     "buildCSS": "npx @tailwindcss/cli -i ./index.css -o ./style.css --minify",
-    "type": "tsc --noEmit"
+    "type": "tsc --noEmit",
+    "type:refactor": "tsc -p tsconfig.refactor.json"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.1.0",

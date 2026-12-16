@@ -6,27 +6,19 @@ import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
 
 import com.chicwordle.refactorserver.websocket.RoomGameWebSocketHandler;
-import com.chicwordle.refactorserver.websocket.RoomChatWebSocketHandler;
 
 @Configuration
 @EnableWebSocket
 public class WebSocketConfig implements WebSocketConfigurer {
-    private final RoomChatWebSocketHandler roomChatWebSocketHandler;
-    private final RoomGameWebSocketHandler roomGameWebSocketHandler;
+    private static final String[] ORIGINS = {"http://localhost:*", "http://127.0.0.1:*", "https://word.es9.app"};
+    private final RoomGameWebSocketHandler coop;
 
-    public WebSocketConfig(
-        RoomChatWebSocketHandler roomChatWebSocketHandler,
-        RoomGameWebSocketHandler roomGameWebSocketHandler
-    ) {
-        this.roomChatWebSocketHandler = roomChatWebSocketHandler;
-        this.roomGameWebSocketHandler = roomGameWebSocketHandler;
+    public WebSocketConfig(RoomGameWebSocketHandler coop) {
+        this.coop = coop;
     }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(roomChatWebSocketHandler, "/ws/chat")
-            .setAllowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*", "https://word.es9.app");
-        registry.addHandler(roomGameWebSocketHandler, "/ws/game")
-            .setAllowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*", "https://word.es9.app");
+        registry.addHandler(coop, "/ws/game", "/ws/chat").setAllowedOriginPatterns(ORIGINS);
     }
 }
