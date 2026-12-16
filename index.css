@@ -2,6 +2,7 @@
 @source "./index.html";
 @source "./multi_player/**/*.html";
 @source "./multi_player_refactor/**/*.html";
+@source "./versus_refactor/**/*.html";
 @source "./single_player_refactor/**/*.html";
 @source "./src/**/*.{js,ts,jsx,tsx}";
 @source "./src_refactor/**/*.{js,ts,jsx,tsx}";

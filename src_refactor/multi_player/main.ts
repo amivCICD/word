@@ -185,6 +185,7 @@ function roomChooserMarkup(defaultRoomName: string, invited = false) {
         </div>
         <div class="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
           <a href="../multi_player_refactor/" class="btn bg-black text-pink-300 w-36 mx-auto">Reset</a>
+          <a href="../versus_refactor/" class="btn bg-white text-black border border-black w-36 mx-auto">Versus Mode</a>
         </div>
       </div>
     </div>

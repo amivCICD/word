@@ -25,4 +25,9 @@ public class PageForwardController {
     public String multiPlayerSlash() {
         return "forward:/multi_player/index.html";
     }
+
+    @GetMapping({"/versus_refactor", "/versus_refactor/"})
+    public String versusRefactor() {
+        return "forward:/versus_refactor/index.html";
+    }
 }

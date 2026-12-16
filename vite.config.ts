@@ -22,6 +22,9 @@ function customRoutingPlugin() {
           console.log("Rewriting to /multi_player_refactor/index.html for:", url);
           req.url = `/multi_player_refactor/index.html${url.includes('?') ? url.substring(url.indexOf('?')) : ''}`;
         }
+        if (url.split('?')[0] === '/versus_refactor/') {
+          req.url = `/versus_refactor/index.html${url.includes('?') ? url.substring(url.indexOf('?')) : ''}`;
+        }
         next();
       });
     }
@@ -57,6 +60,7 @@ export default defineConfig(({ mode }) => {
           multi_player: resolve(__dirname, 'multi_player/index.html'),
           single_player_refactor: resolve(__dirname, 'single_player_refactor/index.html'),
           multi_player_refactor: resolve(__dirname, 'multi_player_refactor/index.html'),
+          versus_refactor: resolve(__dirname, 'versus_refactor/index.html'),
         }
       },
       define: {
