@@ -72,6 +72,8 @@ export function connectChat(path: string, roomId: string, member: Membership, an
     if (toggle.checked) {
       unread.classList.add("hidden");
       messages.scrollTop = messages.scrollHeight;
+    } else {
+      toggle.blur();
     }
   };
   document.querySelector<HTMLFormElement>("#chatForm")!.onsubmit = (event) => {

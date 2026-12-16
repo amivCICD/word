@@ -34,3 +34,5 @@ In co-op, an away player keeps their score. If it is their turn, a teammate can 
 Rooms live in one running server process. There is no time limit for returning. The server retains up to 1,024 fully disconnected rooms per mode, evicting the oldest inactive room when that limit is exceeded. A server restart clears rooms.
 
 Run `npm run type:refactor` for the active TypeScript clients and `mvn -f server_refactor/pom.xml test` for server tests.
+
+For browser regression tests, run the server and Vite as above, then run `npx playwright install chromium` once and `npm run test:multiplayer`. Set `MULTIPLAYER_URL` to test a locally packaged server instead, or `CHROMIUM_PATH` to use an installed Chromium executable. The tests use separate browser contexts for the two players, including a touch viewport.

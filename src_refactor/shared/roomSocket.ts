@@ -66,8 +66,9 @@ export function connectSocket<T>({ path, roomId, member, announce, onMessage, on
 
   function retry() {
     disconnect();
-    if (events.signal.aborted || suspended || !navigator.onLine) return;
-    const delay = Math.min(12_000, 400 * 2 ** Math.min(failures++, 5));
+    if (events.signal.aborted || suspended) return;
+    // Mobile browsers can miss the online event. Use the network hint to slow retries only.
+    const delay = navigator.onLine ? Math.min(12_000, 400 * 2 ** Math.min(failures++, 5)) : 12_000;
     timer = window.setTimeout(connect, delay + Math.random() * 250);
   }
 
@@ -84,7 +85,7 @@ export function connectSocket<T>({ path, roomId, member, announce, onMessage, on
 
   function connect() {
     disconnect();
-    if (events.signal.aborted || suspended || !navigator.onLine) return;
+    if (events.signal.aborted || suspended) return;
     const current = new WebSocket(url);
     socket = current;
     timer = window.setTimeout(retry, 10_000);
@@ -136,7 +137,7 @@ export function connectSocket<T>({ path, roomId, member, announce, onMessage, on
   document.addEventListener("visibilitychange", resume, options);
   window.addEventListener("focus", resume, options);
   window.addEventListener("online", resume, options);
-  window.addEventListener("offline", disconnect, options);
+  window.addEventListener("offline", retry, options);
   window.addEventListener("pagehide", () => {
     suspended = true;
     disconnect();
