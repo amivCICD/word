@@ -1,4 +1,5 @@
 import { strongestMark, type Mark } from "../shared/marks";
+import { createReveals } from "../shared/reveal";
 import type { BoardRow } from "./types";
 
 const WORD_LENGTH = 5;
@@ -68,6 +69,17 @@ function makeKeyboard(onKey: (key: string) => void) {
 export function createBoard(onKey: (key: string) => void) {
   const tiles = makeBoard(document.getElementById("versus-board")!);
   const buttons = makeKeyboard(onKey);
+  const reveals = createReveals();
+
+  function reveal(row: BoardRow, index: number) {
+    const start = index * WORD_LENGTH;
+    reveals.start(tiles.slice(start, start + WORD_LENGTH), (tile, column) => {
+      const { letter, status } = row.cells[column];
+      setTile(tile, letter, status);
+      const key = buttons.get(letter)!;
+      key.dataset.mark = strongestMark(key.dataset.mark, status);
+    });
+  }
 
   function draw(rows: BoardRow[], draft: string, playable: boolean) {
     const keyboard = new Map<string, Mark>();
@@ -76,10 +88,11 @@ export function createBoard(onKey: (key: string) => void) {
       const row = Math.floor(index / WORD_LENGTH);
       const col = index % WORD_LENGTH;
       const cell = rows[row]?.cells[col];
+      const mark = reveals.pending(tile) ? undefined : cell?.status;
       tile.classList.toggle("cursor-tile", playable && index === current);
-      setTile(tile, cell?.letter ?? (row === rows.length ? draft[col] ?? "" : ""), cell?.status);
-      if (cell) {
-        keyboard.set(cell.letter, strongestMark(keyboard.get(cell.letter), cell.status));
+      setTile(tile, cell?.letter ?? (row === rows.length ? draft[col] ?? "" : ""), mark);
+      if (cell && mark) {
+        keyboard.set(cell.letter, strongestMark(keyboard.get(cell.letter), mark));
       }
     });
     for (const [key, button] of buttons) {
@@ -98,5 +111,5 @@ export function createBoard(onKey: (key: string) => void) {
     });
   }
 
-  return { draw, reject };
+  return { draw, reject, reveal, reset: reveals.reset, get finished() { return reveals.finished; } };
 }

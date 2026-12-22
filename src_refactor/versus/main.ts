@@ -1,7 +1,7 @@
 import { chatMarkup, connectChat } from "../shared/chat";
 import { connectSocket, getMember, forgetMember, rememberMember, type Membership } from "../shared/roomSocket";
 import { createBoard } from "./board";
-import { el, formatTime, renderRoom } from "./view";
+import { el, formatTime, renderPlayers, renderRoom } from "./view";
 import type { GameAction, GameEvent, Player, VersusRoomSnapshot } from "./types";
 import "./versus.css";
 
@@ -114,6 +114,8 @@ function openRoom(roomId: string, member: Membership, announce = false) {
   let submitting = false;
   let draft = "";
   let clockOffset = 0;
+  let finishingRound: number | null = null;
+  const roundToast = el("roundToast");
 
   function updateClock() {
     if (!snapshot || !me) return;
@@ -122,7 +124,7 @@ function openRoom(roomId: string, member: Membership, announce = false) {
       const remaining = Math.max(0, Math.ceil(-elapsed / 1000));
       const text = remaining ? `Starting in ${remaining}…` : "Starting…";
       if (el("readyStatus").textContent !== text) el("readyStatus").textContent = text;
-    } else if (snapshot.status === "ROUND_ACTIVE") {
+    } else if (snapshot.status === "ROUND_ACTIVE" || snapshot.status === "ROUND_COMPLETE") {
       const time = formatTime(me.elapsedMillis ?? Math.max(0, elapsed));
       if (el("timer").textContent !== time) el("timer").textContent = time;
     }
@@ -138,10 +140,51 @@ function openRoom(roomId: string, member: Membership, announce = false) {
     if (snapshot?.status === "ROUND_ACTIVE") board.draw(snapshot.rows, draft, Boolean(canPlay()));
   }
 
+  function showRoom() {
+    if (!snapshot || !me) return;
+    if (el("room").dataset.phase !== snapshot.status) window.scrollTo(0, 0);
+    renderRoom(snapshot, me);
+  }
+
+  // Keep receiving live state while the final tiles turn. The opponent can finish
+  // during this reveal, so decide between waiting and results only once it ends.
+  async function finishBoard(round: number) {
+    finishingRound = round;
+    await board.finished;
+    if (finishingRound !== round || !snapshot || !me) return;
+    if (snapshot.status === "ROUND_COMPLETE") {
+      renderPlayers(snapshot, me, true);
+      const solved = snapshot.results?.scores.some(score =>
+        score.playerId === member.playerId && score.outcome === "SOLVED");
+      el("waiting").textContent = "";
+      el("versus-board-status").textContent = solved ? "Solved!" : "Round complete";
+      roundToast.textContent = solved ? "You got it! Showing results…" : "Round complete! Showing results…";
+      roundToast.hidden = false;
+      await new Promise(resolve => window.setTimeout(resolve, 1250));
+      if (finishingRound !== round) return;
+      roundToast.hidden = true;
+    }
+    finishingRound = null;
+    showRoom();
+  }
+
   function applySnapshot(next: VersusRoomSnapshot) {
     const mine = next.players.find(player => player.playerId === member.playerId);
     if (!mine) return;
-    const opponent = next.players.find(player => player.playerId !== member.playerId);
+    const sameRound = snapshot?.roundNumber === next.roundNumber;
+    const live = sameRound && snapshot?.status === "ROUND_ACTIVE";
+    const justFinished = live && ((!me?.finished && mine.finished) || next.status === "ROUND_COMPLETE");
+    if (!sameRound || next.status === "COUNTDOWN" || next.status === "LOBBY") {
+      finishingRound = null;
+      roundToast.hidden = true;
+      board.reset();
+    }
+    if (live && snapshot && next.rows.length === snapshot.rows.length + 1) {
+      el("toastContainer").replaceChildren();
+      board.reveal(next.rows[snapshot.rows.length], snapshot.rows.length);
+      // Count the guess without giving away the solve before the last tile turns.
+      if (mine.finished) renderPlayers(next, { ...mine, finished: false }, true);
+    }
     if (me?.username !== mine.username) localStorage.setItem(usernameKey, JSON.stringify({ username: mine.username }));
     if (snapshot?.roundNumber !== next.roundNumber || snapshot.rows.length !== next.rows.length || mine.finished) {
       // Keep only a draft for the exact server row. A delayed acknowledgement must not replay a guess.
@@ -153,14 +196,17 @@ function openRoom(roomId: string, member: Membership, announce = false) {
     if (snapshot?.status !== next.status) {
       if (next.status !== "ROUND_ACTIVE") leave.close();
       if (next.status === "ROUND_ACTIVE") rename.close();
-      window.scrollTo(0, 0);
     }
     clockOffset = next.serverNow - Date.now();
     me = mine;
     snapshot = next;
-    renderRoom(next, mine, opponent);
+    // A winning guess can arrive in the same message as the final scores.
+    if (live && next.status === "ROUND_COMPLETE") board.draw(next.rows, "", false);
     updateClock();
     updateControls();
+    if (finishingRound !== null) return;
+    if (justFinished) void finishBoard(next.roundNumber);
+    else showRoom();
   }
 
   const ticker = window.setInterval(updateClock, 200);
@@ -183,6 +229,8 @@ function openRoom(roomId: string, member: Membership, announce = false) {
       updateControls();
     },
     onEnd(reason) {
+      finishingRound = null;
+      board.reset();
       window.clearInterval(ticker);
       chat.stop();
       forgetMember("versus", roomId);

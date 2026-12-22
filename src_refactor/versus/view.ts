@@ -80,8 +80,15 @@ function showResults(results: Results) {
   el("results").replaceChildren(heading, answer, table, compare);
 }
 
-export function renderRoom(snapshot: VersusRoomSnapshot, me: Player, opponent: Player | undefined) {
+export function renderPlayers(snapshot: VersusRoomSnapshot, me: Player, active: boolean) {
+  const opponent = snapshot.players.find(player => player.playerId !== me.playerId);
+  el("players").replaceChildren(versusCard(me, true, active), versusCard(opponent, false, active));
+  return opponent;
+}
+
+export function renderRoom(snapshot: VersusRoomSnapshot, me: Player) {
   const active = snapshot.status === "ROUND_ACTIVE";
+  const opponent = renderPlayers(snapshot, me, active);
   const countdown = snapshot.status === "COUNTDOWN";
   const results = snapshot.results;
   const roundNumber = snapshot.roundNumber + (countdown && results ? 1 : 0);
@@ -96,7 +103,6 @@ export function renderRoom(snapshot: VersusRoomSnapshot, me: Player, opponent: P
   el("versus-rename-btn").hidden = active || Boolean(results);
   el("results").hidden = !results || countdown;
   el("players").hidden = Boolean(results) && !countdown && Boolean(opponent);
-  el("players").replaceChildren(versusCard(me, true, active), versusCard(opponent, false, active));
 
   if (active) {
     const solved = snapshot.rows.some(row => row.cells.every(cell => cell.status === "correct"));

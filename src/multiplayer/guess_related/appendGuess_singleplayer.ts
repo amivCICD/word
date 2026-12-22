@@ -1,4 +1,5 @@
 import { strongestMark, type Mark } from "../../../src_refactor/shared/marks.ts";
+import { revealRow } from "../../../src_refactor/shared/reveal.ts";
 
 function evaluateGuess(guess: string, answer: string[]): Mark[] {
     // Only unmatched copies can produce yellow tiles, one per copy from left to right.
@@ -20,14 +21,9 @@ export async function appendGuess(tiles: HTMLElement[], guess: string, answer: s
     const marks = evaluateGuess(guess, answer);
     const keys = Array.from(document.querySelectorAll<HTMLElement>(".kbd"));
 
-    for (const [i, tile] of tiles.entries()) {
-        tile.classList.add("box");
-        await new Promise(resolve => setTimeout(resolve, 500));
-        if (signal.aborted) return;
-
+    await revealRow(tiles, signal, (tile, i) => {
         tile.dataset.mark = marks[i];
-        tile.classList.remove("box");
         const key = keys.find(key => key.textContent === guess[i]);
         if (key) key.dataset.mark = strongestMark(key.dataset.mark, marks[i]);
-    }
+    });
 }
