@@ -1,15 +1,9 @@
+import { element, playerCard } from "../shared/roomElements";
 import { makeBoard } from "./board";
 import type { Player, Results, Score, VersusRoomSnapshot } from "./types";
 
 export function el<T extends HTMLElement = HTMLElement>(id: string) {
   return document.getElementById(id) as T;
-}
-
-function element(tag: string, className: string, text = "") {
-  const node = document.createElement(tag);
-  node.className = className;
-  node.textContent = text;
-  return node;
 }
 
 export function formatTime(millis: number, precise = false) {
@@ -19,28 +13,19 @@ export function formatTime(millis: number, precise = false) {
   return `${minutes}:${String(seconds % 60).padStart(2, "0")}${fraction}`;
 }
 
-function playerCard(player: Player | undefined, mine: boolean, active: boolean) {
-  const card = element("div", `player${mine ? " me" : ""}`);
+function versusCard(player: Player | undefined, mine: boolean, active: boolean) {
   if (!player) {
-    card.classList.add("empty-seat");
+    const card = element("div", "player empty-seat");
     card.append(element("strong", "name", "Opponent"), element("span", "seat-state", "Waiting to join"));
     return card;
   }
-  const name = element("strong", "name", player.username);
-  name.title = player.username;
-  const line = element("div", "player-name");
-  line.append(name);
-  if (mine) line.append(element("span", "you", "You"));
-
-  card.append(line);
   const progress = player.finished ? "Finished" : `${player.guesses}/6 guesses`;
   const status = !player.connected ? "Away" : active ? progress : player.ready ? "✓ Ready" : "Not ready";
   const done = player.connected && (active ? player.finished : player.ready);
-  card.append(element("span", `seat-state${done ? " ready" : ""}`, status));
+  const card = playerCard(player, mine, status, done);
   if (player.totalWins && !active) {
     card.append(element("span", "wins", `${player.totalWins} ${player.totalWins === 1 ? "win" : "wins"}`));
   }
-  card.dataset.playerId = player.playerId;
   return card;
 }
 
@@ -111,7 +96,7 @@ export function renderRoom(snapshot: VersusRoomSnapshot, me: Player, opponent: P
   el("versus-rename-btn").hidden = active || Boolean(results);
   el("results").hidden = !results || countdown;
   el("players").hidden = Boolean(results) && !countdown && Boolean(opponent);
-  el("players").replaceChildren(playerCard(me, true, active), playerCard(opponent, false, active));
+  el("players").replaceChildren(versusCard(me, true, active), versusCard(opponent, false, active));
 
   if (active) {
     const solved = snapshot.rows.some(row => row.cells.every(cell => cell.status === "correct"));

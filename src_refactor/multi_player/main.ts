@@ -1,5 +1,6 @@
 import { chatMarkup, connectChat } from "../shared/chat";
 import { strongestMark, type Mark } from "../shared/marks";
+import { element, playerCard } from "../shared/roomElements";
 import { connectSocket, forgetMember, getMember, rememberMember, type Membership } from "../shared/roomSocket";
 
 type PlayerState = {
@@ -69,8 +70,6 @@ let latestSnapshot: RoomSnapshot | null = null;
 let revealAnimationChain = Promise.resolve();
 let roomActionsBound = false;
 let lastTerminalSignature: string | null = null;
-let lastHighlightedPlayerId: string | null = null;
-let lastPlayerOrder: string[] = [];
 
 function normalizeSnapshot(snapshot: RoomSnapshot): RoomSnapshot {
   return {
@@ -200,8 +199,8 @@ function gameMarkup() {
     <div id="gameConnection" role="status" class="bg-white text-black text-center"></div>
 
     <section class="coop-players">
-      <h2 class="italic font-bold">Players</h2>
-      <div id="playerQueue" class="flex flex-col gap-2"></div>
+      <h2 class="room-heading">Co-op</h2>
+      <div id="playerQueue" class="player-grid" aria-label="Players" aria-live="polite"></div>
     </section>
 
     <div class="game-play">
@@ -247,7 +246,17 @@ function gameMarkup() {
       </div>
     </div>
 
-    <div id="gameStatusPanel" class="mt-4 mb-24 bg-white/80 border border-black rounded-md p-4 text-black lg:w-1/2 mx-auto"></div>
+    <section id="gameStatusPanel" class="room-panel">
+      <h2 id="gameStatusTitle">Restart game</h2>
+      <div id="gameAnswer" hidden></div>
+      <p id="restartStatus" role="status"></p>
+      <button id="restart-vote-btn" class="room-action btn bg-black text-pink-300" aria-pressed="false" disabled>Vote to restart</button>
+      <footer class="room-links">
+        <button id="copy-room-link-btn" class="text-link">Copy link</button>
+        <button id="update-username-btn" class="text-link">Edit name</button>
+        <button id="leave-room-btn" class="text-link">Leave room</button>
+      </footer>
+    </section>
 
     <dialog id="gameOverModal" class="modal text-black">
       <div class="modal-box bg-white border-4 border-pink-200">
@@ -319,7 +328,11 @@ function applySnapshot(snapshot: RoomSnapshot, options?: { revealRowIndex?: numb
   latestSnapshot = snapshot;
   clearPressedKeyboardHighlights();
 
-  renderPlayerQueue(snapshot);
+  // A keystroke broadcasts a new board. Only announce player and vote changes.
+  const playersChanged = snapshot.status !== previousSnapshot?.status
+    || snapshot.currentTurn?.playerId !== previousSnapshot?.currentTurn?.playerId
+    || JSON.stringify(snapshot.players) !== JSON.stringify(previousSnapshot?.players);
+  if (playersChanged) renderPlayerQueue(snapshot);
 
   snapshot.board.rows.forEach((row, rowIndex) => {
     const shouldAnimateReveal = options?.revealRowIndex === rowIndex;
@@ -352,7 +365,9 @@ function applySnapshot(snapshot: RoomSnapshot, options?: { revealRowIndex?: numb
   }
 
   highlightCurrentCell(snapshot);
-  renderGameStatusPanel(snapshot);
+  if (playersChanged || snapshot.resetConfirmedPlayerIds.join() !== previousSnapshot?.resetConfirmedPlayerIds.join()) {
+    renderGameStatusPanel(snapshot);
+  }
   syncGameOverModal(snapshot);
 }
 
@@ -472,6 +487,7 @@ function openRoom(roomId: string, member: Membership, announce = false) {
     path: "/ws/game", roomId, member,
     onStatus(ready) {
       gameplayReady = ready;
+      document.querySelector<HTMLButtonElement>("#restart-vote-btn")!.disabled = !ready;
       document.getElementById("gameConnection")!.textContent = ready ? "" : "Connecting to room…";
     },
     onEnd(reason) {
@@ -657,6 +673,10 @@ function bindGameplayInput() {
       return;
     }
 
+    // Enter activates a focused room control. Typing a letter returns input to the board.
+    const control = target?.closest<HTMLElement>("button, a");
+    if (control && normalized === "ENTER") return;
+    control?.blur();
     sendGameplayEvent(normalized);
   });
 
@@ -728,10 +748,9 @@ function bindRoomActions() {
       const link = `${window.location.origin}/multi_player_refactor/?room=${latestSnapshot.roomId}`;
       try {
         await navigator.clipboard.writeText(link);
-        const previousText = target.textContent;
         target.textContent = "Copied";
         window.setTimeout(() => {
-          target.textContent = previousText ?? "Copy Room Link";
+          target.textContent = "Copy link";
         }, 1200);
       } catch {
         window.prompt("Copy this room link", link);
@@ -754,7 +773,9 @@ function bindRoomActions() {
       const username = window.prompt("Update your username", name)?.trim().slice(0, USERNAME_MAX_LENGTH);
       if (!username) return;
       action = { type: "renameUser", username };
-    } else if (target.id === "inline-reset-vote-checkbox" || target.id === "modal-reset-vote-checkbox") {
+    } else if (target.id === "restart-vote-btn") {
+      action = { type: "resetVote", confirmed: target.getAttribute("aria-pressed") !== "true" };
+    } else if (target.id === "modal-reset-vote-checkbox") {
       action = { type: "resetVote", confirmed: (target as HTMLInputElement).checked };
     } else {
       return;
@@ -775,56 +796,30 @@ function wiggleCurrentRow(snapshot: RoomSnapshot) {
 }
 
 function renderGameStatusPanel(snapshot: RoomSnapshot) {
-  const panel = document.getElementById("gameStatusPanel");
-  if (!panel) {
-    return;
+  const online = snapshot.players.filter(player => player.connected);
+  const voters = online.filter(player => snapshot.resetConfirmedPlayerIds.includes(player.playerId));
+  const myId = getRoomMembership(snapshot.roomId);
+  const voted = voters.some(player => player.playerId === myId);
+
+  document.getElementById("gameStatusTitle")!.textContent = snapshot.status === "COMPLETED" ? "Solved!"
+    : snapshot.status === "FAILED" ? "Out of guesses" : "Restart game";
+  const answer = document.getElementById("gameAnswer")!;
+  answer.hidden = !isTerminalStatus(snapshot.status);
+  if (!answer.hidden) {
+    answer.replaceChildren(element("strong", "", snapshot.revealedWord ?? "Unknown"));
+    for (const definition of snapshot.wordDefinition) {
+      answer.append(element("p", "italic", capitalizeDefinition(definition)));
+    }
+    if (!snapshot.wordDefinition.length) answer.append(element("p", "", "Definition unavailable"));
   }
 
-  const confirmedPlayers = snapshot.players
-    .filter((player) => snapshot.resetConfirmedPlayerIds.includes(player.playerId))
-    .map((player) => escapeHtml(player.username));
-  const localMembership = getRoomMembership(snapshot.roomId);
-  const hasConfirmedReset = localMembership ? snapshot.resetConfirmedPlayerIds.includes(localMembership) : false;
-  const isTerminal = isTerminalStatus(snapshot.status);
-  const title = snapshot.status === "COMPLETED" ? "Solved!" : snapshot.status === "FAILED" ? "Out Of Guesses" : "Restart Game";
-  const description = snapshot.status === "COMPLETED"
-    ? "The puzzle was solved."
-    : snapshot.status === "FAILED"
-      ? "The room ran out of rows."
-      : "";
-  const definitions = isTerminal && snapshot.wordDefinition.length
-    ? snapshot.wordDefinition.map((definition) => `<span class="italic">${escapeHtml(capitalizeDefinition(definition))}</span>`).join("<br>")
-    : "";
-  const confirmedList = confirmedPlayers.length ? confirmedPlayers.join(", ") : "No confirmations yet";
-
-  panel.innerHTML = `
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-      <div class="flex min-w-0 flex-1 flex-col gap-3">
-        <div class="text-xl font-bold">${title}</div>
-        ${description ? `<div>${description}</div>` : ""}
-        ${isTerminal ? `<div><span class="font-bold">Word:</span> ${snapshot.revealedWord ?? "Unknown"}</div>` : ""}
-        ${isTerminal ? `<div><div class="font-bold">Definition</div><div>${definitions || "Definition unavailable"}</div></div>` : ""}
-        <div>
-          <div class="font-bold">Vote To Restart Game</div>
-          <div>${confirmedList}</div>
-          <div id="inlineResetVoteList" class="mt-2 flex flex-col gap-1"></div>
-        </div>
-        <div class="flex flex-col sm:flex-row gap-3">
-          <label class="label cursor-pointer justify-start gap-4">
-            <input id="inline-reset-vote-checkbox" type="checkbox" class="checkbox border-pink-300 bg-white [--chkbg:theme(colors.pink.300)] [--chkfg:black]" ${hasConfirmedReset ? "checked" : ""} />
-            <span class="label-text text-black">Vote To Restart Game</span>
-          </label>
-        </div>
-      </div>
-      <div class="flex flex-col gap-2 sm:ml-auto sm:w-auto sm:items-end justify-center">
-        <button id="copy-room-link-btn" class="btn btn-static btn-sm bg-white px-3 text-black border border-black">Copy Room Link</button>
-        <button id="update-username-btn" class="btn btn-static btn-sm bg-white px-3 text-black border border-black">Update Username</button>
-        <button id="leave-room-btn" class="btn btn-static btn-sm bg-black text-pink-300">Leave Room</button>
-      </div>
-    </div>
-  `;
-
-  renderResetVoteLists(snapshot);
+  const count = `${voters.length} of ${online.length} votes`;
+  const names = voters.map(player => player.username).join(", ");
+  document.getElementById("restartStatus")!.textContent = online.length === 1 ? "Only you are online."
+    : names ? `${count} · ${names}` : count;
+  const button = document.getElementById("restart-vote-btn")!;
+  button.setAttribute("aria-pressed", String(voted));
+  button.textContent = voted ? "Cancel vote" : online.length === 1 ? "Start new puzzle" : "Vote to restart";
 }
 
 function isTerminalStatus(status: string) {
@@ -840,80 +835,28 @@ function isLocalUsersTurn() {
 }
 
 function renderPlayerQueue(snapshot: RoomSnapshot) {
-  const queueContainer = document.getElementById("playerQueue");
-  if (!queueContainer) {
-    return;
+  const queue = document.getElementById("playerQueue")!;
+  const myId = getRoomMembership(snapshot.roomId);
+  const players = [...snapshot.players].sort((a, b) => a.turnOrder - b.turnOrder);
+  const current = isTerminalStatus(snapshot.status) ? null : snapshot.currentTurn;
+  const online = players.filter(player => player.connected);
+  const next = current && (online.find(player => player.turnOrder > current.turnOrder) ?? online[0]);
+
+  const cards = players.map(player => {
+    const mine = player.playerId === myId;
+    const playing = player.connected && player.playerId === current?.playerId;
+    const status = !player.connected ? "Away" : playing ? (mine ? "Your turn" : "Playing")
+      : player === next ? "Up next" : current ? "Waiting" : "";
+    const card = playerCard(player, mine, status, playing);
+    card.append(element("span", "player-score", `${player.gameScore} game · ${player.totalScore} total`));
+    return card;
+  });
+  queue.replaceChildren(...cards);
+  if (current && !current.connected) {
+    const takeTurn = element("button", "btn bg-black text-pink-300", "Take over this turn");
+    takeTurn.id = "take-turn-btn";
+    queue.append(takeTurn);
   }
-
-  const orderedPlayers = [...snapshot.players].sort((left, right) => left.turnOrder - right.turnOrder);
-  const previousCurrentPlayerId = lastHighlightedPlayerId;
-
-  const currentIndex = orderedPlayers.findIndex(player => player.playerId === snapshot.currentTurn?.playerId);
-  const online = orderedPlayers.filter(player => player.connected);
-  const next = online.find(player => player.turnOrder > currentIndex) ?? online[0];
-  queueContainer.innerHTML = orderedPlayers.map((player) => {
-    const isCurrent = snapshot.currentTurn?.playerId === player.playerId;
-    const label = !player.connected ? "Away" : isCurrent ? "Current" : player === next ? "Next" : "";
-    return `
-      <div data-player-pill="${player.playerId}" class="flex items-center justify-between gap-2 rounded-md border overflow-hidden ${isCurrent ? "border-pink-300 bg-white shadow-sm opacity-100" : "border-black bg-white/70 opacity-70"}">
-        <span class="min-w-0 truncate font-bold text-lg ${isCurrent ? "text-pink-300" : "text-black"}">${escapeHtml(player.username)}</span>
-        <div class="flex shrink-0 items-center gap-2">
-          <span class="text-xs font-bold text-black">${player.gameScore} game • ${player.totalScore} total</span>
-          ${label
-            ? `<span class="turn-label rounded-full text-[11px] font-semibold uppercase tracking-[0.18em] ${isCurrent ? "bg-pink-100 text-black" : " text-black"}">${label}</span>`
-            : ""}
-        </div>
-      </div>
-    `;
-  }).join("");
-  if (snapshot.currentTurn && !snapshot.currentTurn.connected && !isTerminalStatus(snapshot.status)) {
-    queueContainer.insertAdjacentHTML("beforeend", '<button id="take-turn-btn" class="btn bg-black text-pink-300">Take over this turn</button>');
-  }
-
-  const currentPlayerId = snapshot.currentTurn?.playerId ?? null;
-  const orderChanged = orderedPlayers.map((player) => player.playerId).join("|") !== lastPlayerOrder.join("|");
-  if (!orderChanged && currentPlayerId && previousCurrentPlayerId && currentPlayerId !== previousCurrentPlayerId) {
-    const previousPill = document.querySelector<HTMLElement>(`[data-player-pill="${previousCurrentPlayerId}"]`);
-    const currentPill = document.querySelector<HTMLElement>(`[data-player-pill="${currentPlayerId}"]`);
-
-    previousPill?.animate(
-      [
-        { opacity: 1, transform: "scale(1)", filter: "brightness(1)" },
-        { opacity: 0.7, transform: "scale(1)", filter: "brightness(0.98)" },
-      ],
-      {
-        duration: 1500,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-      },
-    );
-
-    currentPill?.animate(
-      [
-        { opacity: 0.7, transform: "scale(1)", filter: "brightness(0.98)" },
-        { opacity: 1, transform: "scale(1)", filter: "brightness(1)" },
-      ],
-      {
-        duration: 1500,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-      },
-    );
-  }
-
-  if (currentPlayerId && currentPlayerId !== lastHighlightedPlayerId) {
-    const currentPill = document.querySelector<HTMLElement>(`[data-player-pill="${currentPlayerId}"]`);
-    currentPill?.animate(
-      [
-        { opacity: 0.3, transform: "translateY(4px)" },
-        { opacity: 1, transform: "translateY(0)" },
-      ],
-      {
-        duration: 1500,
-        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-      },
-    );
-  }
-  lastHighlightedPlayerId = currentPlayerId;
-  lastPlayerOrder = orderedPlayers.map((player) => player.playerId);
 }
 
 function renderScoreList(snapshot: RoomSnapshot) {
@@ -937,7 +880,7 @@ function renderScoreList(snapshot: RoomSnapshot) {
   }
 }
 
-function renderResetVoteLists(snapshot: RoomSnapshot) {
+function renderResetVoteList(snapshot: RoomSnapshot) {
   const listMarkup = snapshot.players.map((player) => {
     const checked = snapshot.resetConfirmedPlayerIds.includes(player.playerId);
     return `
@@ -947,11 +890,6 @@ function renderResetVoteLists(snapshot: RoomSnapshot) {
       </label>
     `;
   }).join("");
-
-  const inlineList = document.getElementById("inlineResetVoteList");
-  if (inlineList) {
-    inlineList.innerHTML = listMarkup;
-  }
 
   const modalList = document.getElementById("modalResetVoteList");
   if (modalList) {
@@ -986,7 +924,7 @@ function syncGameOverModal(snapshot: RoomSnapshot) {
     modalCheckbox.checked = snapshot.resetConfirmedPlayerIds.includes(membership);
   }
 
-  renderResetVoteLists(snapshot);
+  renderResetVoteList(snapshot);
   renderScoreList(snapshot);
 
   const signature = `${snapshot.roomId}:${snapshot.status}:${snapshot.revealedWord ?? ""}`;

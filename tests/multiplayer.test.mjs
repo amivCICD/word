@@ -173,9 +173,18 @@ test("co-op preserves the current turn, draft and chat across mobile interruptio
   const host = (await (await room()).json()).currentTurn.playerId;
   await b.goto(url);
   await waitForConnections(b);
+  await waitForText(a, "#restartStatus", "0 of 2 votes");
+  assert.equal(await a.textContent(".player.me .name"), "Ava");
+  assert.equal(await a.textContent(".player.me .seat-state"), "Your turn");
+  assert.equal(await b.textContent(".player.me .seat-state"), "Up next");
   await checkLayout(a, 320, 568);
   await checkLayout(a, 740, 390);
   await checkLayout(a, 390, 844);
+  await a.tap("#restart-vote-btn");
+  await waitForText(b, "#restartStatus", "1 of 2 votes · Ava");
+  await waitForText(a, "#restart-vote-btn", "Cancel vote");
+  await a.tap("#restart-vote-btn");
+  await waitForText(b, "#restartStatus", "0 of 2 votes");
   await chat(a, b);
   await a.keyboard.type("CRA");
   await waitForText(b, "#cell-0-2", "A");
@@ -203,6 +212,14 @@ test("co-op preserves the current turn, draft and chat across mobile interruptio
   await waitForConnections(a);
   await waitForText(a, "#cell-0-4", "E");
   await chat(a, b);
+
+  await b.click("#restart-vote-btn");
+  await waitForText(a, "#restartStatus", "1 of 2 votes");
+  assert.equal((await a.textContent("#cell-0-4")).trim(), "E");
+  await a.tap("#restart-vote-btn");
+  await waitForText(b, "#restartStatus", "0 of 2 votes");
+  assert.equal(await b.textContent("#cell-0-4"), "");
+  await waitForText(a, ".player.me .seat-state", "Your turn");
 
   await b.click("#leave-room-btn");
   await waitForText(a, "#textMessages", "left the room");

@@ -59,12 +59,59 @@
 .mode-options .btn { font-size: 1.25rem; min-height: 3.25rem; }
 .mode-options a:hover .btn { color: white; }
 .room-header { padding: 1rem; }
+.room-heading { font-size: 1.25rem; font-style: italic; font-weight: 700; }
+.room-action { width: min(100%, 19rem); font-size: 1.125rem; }
+.room-action[aria-pressed="true"] { background: white; color: black; border-color: black; }
+
+.player-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.player {
+  background: rgb(255 255 255 / 80%);
+  border: 1px solid black;
+  border-radius: .375rem;
+  padding: .75rem .375rem;
+}
+.player.me { background: white; border-color: var(--color-pink-300); }
+.player-name { display: flex; align-items: center; justify-content: center; gap: .4rem; min-width: 0; }
+.name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.you {
+  font-size: .75rem;
+  font-weight: 600;
+  background: var(--color-pink-200);
+  padding: .1rem .35rem;
+  border-radius: .25rem;
+}
+.seat-state { display: block; font-size: .875rem; }
+.seat-state.ready { color: #166534; font-weight: 700; }
+
 .coop-room { padding-bottom: 2.5rem; }
-.coop-players { width: min(32rem, 100% - 1rem); margin: 0 auto .75rem; }
-.coop-players h2 { text-align: center; margin-bottom: .5rem; }
-[data-player-pill] { padding: .5rem .75rem; }
-.turn-label { padding: .375rem .625rem; }
-#gameStatusPanel { max-width: min(32rem, 100% - 1rem); }
+.coop-players, #gameStatusPanel {
+  width: min(31rem, 100% - 1rem);
+  margin-inline: auto;
+  text-align: center;
+}
+.coop-players { margin-bottom: .75rem; }
+.coop-players .room-heading { margin-bottom: .5rem; }
+.coop-players .player { padding-block: .375rem; }
+.coop-players .player:only-child, #take-turn-btn { grid-column: 1 / -1; }
+.player-score { display: block; font-size: .75rem; font-weight: 600; }
+#gameStatusPanel { margin-top: 1rem; padding: 1rem .75rem .25rem; overflow-wrap: anywhere; }
+#gameStatusPanel .room-links { margin-top: .5rem; column-gap: 1rem; }
+#restartStatus { margin: .25rem 0 .75rem; font-size: .9rem; }
+
+/* Keep larger rooms to two rows at most, with a balanced pair of rows for four. */
+#playerQueue:has(.player:nth-child(3):last-child, .player:nth-child(5)) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 32rem), (max-height: 55rem) {
+  #playerQueue:has(.player:nth-child(3)) {
+    gap: .25rem;
+    font-size: .875rem;
+    line-height: 1.2;
+  }
+  #playerQueue:has(.player:nth-child(3)) .player { padding: .125rem; }
+  #playerQueue:has(.player:nth-child(3)) .seat-state { font-size: .8125rem; }
+  #playerQueue:has(.player:nth-child(3)) .player-score { font-size: .6875rem; font-weight: 500; }
+}
 
 @media (max-width: 39.999rem) {
   .room-header { padding: .75rem .5rem; }
@@ -72,9 +119,8 @@
 }
 
 @media (max-width: 23rem) {
-  [data-player-pill] { padding-inline: .5rem; gap: .25rem; }
-  [data-player-pill] > span { font-size: .875rem; }
-  .turn-label { padding-inline: .375rem; letter-spacing: .05em; }
+  #gameStatusPanel .room-links { column-gap: .75rem; }
+  #gameStatusPanel .text-link { font-size: .8125rem; }
 }
 
 @media (max-height: 58rem) {
@@ -84,5 +130,7 @@
 @media (max-height: 50rem), (min-width: 40rem) and (max-height: 55rem) {
   .room-header { padding-block: .5rem; }
   .coop-players { margin-bottom: .5rem; }
-  [data-player-pill] { padding-block: .125rem; }
+  .coop-players .room-heading { font-size: 1rem; margin-bottom: .25rem; }
+  .coop-players .player { padding-block: .125rem; }
+  .coop-players:has(.player:nth-child(4)) .room-heading { display: none; }
 }
