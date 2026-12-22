@@ -24,7 +24,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Gameplay and chat have independent transports and a shared tab membership. Authenticate
+ * Gameplay and chat have independent transports and a shared room membership. Authenticate
  * the first frame instead of putting the resume token in URLs or accepting a sender ID.
  */
 public abstract class RoomSocketHandler<T> extends TextWebSocketHandler {

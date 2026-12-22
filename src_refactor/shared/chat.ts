@@ -26,7 +26,10 @@ export const chatMarkup = `
     </div>
   </aside>`;
 
-export function connectChat(path: string, roomId: string, member: Membership, announce: boolean) {
+export function connectChat(
+  path: string, roomId: string, member: Membership, announce: boolean,
+  displayName?: (playerId: string, username: string) => string,
+) {
   const toggle = document.querySelector<HTMLInputElement>("#arrowBar")!;
   const panel = document.getElementById("chatPanel")!;
   const messages = document.getElementById("textMessages")!;
@@ -43,7 +46,7 @@ export function connectChat(path: string, roomId: string, member: Membership, an
     const bubble = document.createElement("div");
     bubble.className = notice ? "notice" : mine ? "mine" : "theirs";
     const name = document.createElement("strong");
-    name.textContent = envelope.username;
+    name.textContent = displayName?.(envelope.userId, envelope.username) ?? envelope.username;
     bubble.append(name, notice ? " " : ": ", envelope.message);
     messages.appendChild(bubble);
     messages.scrollTop = messages.scrollHeight;

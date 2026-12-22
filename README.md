@@ -43,9 +43,13 @@ Both players get the same scorecard when both finish. **Compare boards** reveals
 
 ## Multiplayer sessions
 
-The room link identifies a room. Each tab keeps a separate membership in `sessionStorage`. Reloading, returning from another app, or losing the network reconnects gameplay and chat automatically. A fresh game snapshot restores progress. Chat is live only, so messages sent while disconnected are not replayed.
+The room link identifies a room. Gameplay and chat reconnect automatically after a reload, a network interruption or a switch to another app. The server sends a fresh snapshot of the game. Chat is live only, so messages sent while disconnected are not replayed.
 
-In co-op, an away player keeps their score. If it is their turn, a teammate can take over the existing row without using a guess. Turns and restart votes skip offline players. Use **Leave Room** to release your seat. Closing a socket alone does not count as leaving.
+**Co-op** saves a private resume token for each room in `localStorage`. Reopen the link or join by room name in the same browser profile to resume your seat, even when the room is full. Multiple tabs share that seat. Friends using the same name get separate seats in separate profiles and see a number beside matching names. Each browser and device has its own storage. Clearing site data or ending a private browsing session removes its saved token.
+
+Closing a Co-op tab marks you away when your last connection closes. You keep your score. A teammate can take over your turn without losing the current row. Turns and restart votes skip offline players. **Leave room** releases your seat across all tabs in that profile. Use it before handing a shared browser to another player.
+
+**Versus** keeps each tab’s membership in `sessionStorage`. Return to the original tab to resume a match.
 
 Rooms live in one running server process. There is no time limit for returning. The server retains up to 1,024 fully disconnected rooms per mode, evicting the oldest inactive room when that limit is exceeded. A server restart clears rooms.
 

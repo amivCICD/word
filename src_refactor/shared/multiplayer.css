@@ -96,6 +96,9 @@
 .player-score { display: block; font-size: .75rem; font-weight: 600; }
 #gameStatusPanel { margin-top: 1rem; padding: 1rem .75rem .25rem; overflow-wrap: anywhere; }
 #gameStatusPanel .room-links { margin-top: .5rem; column-gap: 1rem; }
+#gameAnswer { margin-block: .5rem .75rem; }
+#answerDefinition { white-space: pre-line; }
+#review-scoreboard-btn { margin-top: .75rem; }
 #restartStatus { margin: .25rem 0 .75rem; font-size: .9rem; }
 
 /* Keep larger rooms to two rows at most, with a balanced pair of rows for four. */
@@ -118,9 +121,9 @@
   .room-header .game-title { text-align: left; }
 }
 
-@media (max-width: 23rem) {
-  #gameStatusPanel .room-links { column-gap: .75rem; }
-  #gameStatusPanel .text-link { font-size: .8125rem; }
+@media (max-width: 24rem) {
+  #gameStatusPanel .room-links { column-gap: .625rem; }
+  #gameStatusPanel .text-link { font-size: clamp(.75rem, 3.75vw, .9rem); }
 }
 
 @media (max-height: 58rem) {

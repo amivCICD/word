@@ -5,18 +5,46 @@ function membershipKey(mode: Mode, roomId: string) {
   return `room-member:${mode}:${roomId}`;
 }
 
+function readMember(storage: Storage, key: string): Membership | null {
+  const saved = storage.getItem(key);
+  if (!saved) return null;
+  try {
+    const { playerId, resumeToken } = JSON.parse(saved);
+    if (typeof playerId === "string" && playerId && typeof resumeToken === "string" && resumeToken) {
+      return { playerId, resumeToken };
+    }
+  } catch {
+    // A partial or outdated record cannot authenticate a socket.
+  }
+  storage.removeItem(key);
+  return null;
+}
+
 export function rememberMember(mode: Mode, roomId: string, member: Membership) {
   const { playerId, resumeToken } = member;
-  sessionStorage.setItem(membershipKey(mode, roomId), JSON.stringify({ playerId, resumeToken }));
+  const storage = mode === "coop" ? localStorage : sessionStorage;
+  storage.setItem(membershipKey(mode, roomId), JSON.stringify({ playerId, resumeToken }));
 }
 
 export function getMember(mode: Mode, roomId: string): Membership | null {
-  const value = sessionStorage.getItem(membershipKey(mode, roomId));
-  return value ? JSON.parse(value) : null;
+  const key = membershipKey(mode, roomId);
+  if (mode === "versus") return readMember(sessionStorage, key);
+
+  // Upgrade a still-open Co-op tab from the old tab-only storage format.
+  const saved = readMember(localStorage, key);
+  const legacy = readMember(sessionStorage, key);
+  if (legacy) {
+    if (!saved) rememberMember(mode, roomId, legacy);
+    sessionStorage.removeItem(key);
+  }
+  return saved ?? legacy;
 }
 
-export function forgetMember(mode: Mode, roomId: string) {
-  sessionStorage.removeItem(membershipKey(mode, roomId));
+export function forgetMember(mode: Mode, roomId: string, member?: Membership) {
+  const key = membershipKey(mode, roomId);
+  const storage = mode === "coop" ? localStorage : sessionStorage;
+  // A suspended tab can receive an old close event after another tab has rejoined.
+  if (!member || readMember(storage, key)?.resumeToken === member.resumeToken) storage.removeItem(key);
 }
 
 type SocketOptions<T> = {

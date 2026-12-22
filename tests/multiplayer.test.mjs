@@ -10,22 +10,26 @@ before(async () => {
 });
 after(async () => browser?.close());
 
-async function player(t, mobile = false) {
-  const page = await browser.newPage({
+async function profile(t, mobile = false) {
+  const context = await browser.newContext({
     viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 },
     isMobile: mobile,
     hasTouch: mobile,
   });
   const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
+  context.on("page", page => page.on("pageerror", error => errors.push(error.message)));
   t.after(async () => {
-    await page.close();
+    await context.close();
     assert.deepEqual(errors, []);
   });
   // Block the optional confetti CDN. Both game modes should work on the local server alone.
-  await page.route("https://cdn.jsdelivr.net/**", route => route.abort());
-  page.setDefaultTimeout(10_000);
-  return page;
+  await context.route("https://cdn.jsdelivr.net/**", route => route.abort());
+  context.setDefaultTimeout(10_000);
+  return context;
+}
+
+async function player(t, mobile = false) {
+  return (await profile(t, mobile)).newPage();
 }
 
 function waitForText(page, selector, text) {
@@ -159,6 +163,183 @@ async function chat(a, b) {
   await b.click("#arrowBar");
 }
 
+const coopLobby = base + "/multi_player_refactor/";
+const seat = page => page.getAttribute(".player.me", "data-player-id");
+
+async function createCoopRoom(page, roomName) {
+  await page.goto(coopLobby);
+  await page.fill("#username-input", "Ava");
+  await page.fill("#room-id-input", roomName);
+  await page.click("#create-room-btn");
+  await waitForConnections(page);
+  const invite = page.url();
+  const id = new URL(invite).searchParams.get("room");
+  const roomUrl = base + "/api/rooms/" + id;
+  return { invite, id, roomUrl, room: async () => (await fetch(roomUrl)).json() };
+}
+
+test("co-op results can be reviewed until the next puzzle", async t => {
+  const page = await player(t, true);
+  await page.setViewportSize({ width: 320, height: 568 });
+  // Use the room's real connection and supply both outcomes without relying on a random solution.
+  let game;
+  await page.routeWebSocket("**/ws/game", socket => {
+    game = socket;
+    socket.connectToServer();
+  });
+  const { invite, room } = await createCoopRoom(page, "results-" + Date.now());
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: text => { window.copiedLink = text; } } });
+  });
+  await page.getByRole("button", { name: "Copy game link" }).tap();
+  await waitForText(page, "#copy-room-link-btn", "Copied");
+  assert.equal(await page.evaluate(() => window.copiedLink), invite);
+  await waitForText(page, "#copy-room-link-btn", "Copy game link");
+  const links = page.locator("#gameStatusPanel footer button");
+  assert.equal(await links.evaluateAll(buttons => new Set(buttons.map(button => button.offsetTop)).size), 1);
+
+  const review = page.getByRole("button", { name: "Review scoreboard" });
+  const modal = page.locator("#gameOverModal");
+  assert.equal(await review.isVisible(), false);
+  for (const status of ["COMPLETED", "FAILED"]) {
+    const wordDefinition = status === "COMPLETED" ? ["a tall bird"] : ["Definition unavailable"];
+    const snapshot = { ...await room(), status, revealedWord: "CRANE", wordDefinition };
+    game.send(JSON.stringify({ type: "roomState", snapshot }));
+    await modal.waitFor({ state: "visible" });
+    const scores = await page.innerText("#modalScoreList");
+    await modal.getByRole("button", { name: "Close" }).tap();
+    const definition = status === "COMPLETED" ? "A tall bird." : "Unavailable.";
+    assert.deepEqual(await page.locator("#gameAnswer p").allTextContents(), ["Word: CRANE", "Definition: " + definition]);
+    await review.tap();
+    await modal.waitFor({ state: "visible" });
+    assert.equal(await page.innerText("#modalScoreList"), scores);
+    await page.keyboard.press("Escape");
+    await page.tap("#restart-vote-btn");
+    await page.locator("#gameAnswer").waitFor({ state: "hidden" });
+    assert.equal(await review.isVisible(), false);
+  }
+});
+
+test("co-op rejoin by invite and by room name restores the same seat even with matching names", async t => {
+  const roomName = "rejoin-" + Date.now();
+  const host = await profile(t);
+  const first = await host.newPage();
+  const { invite, room } = await createCoopRoom(first, roomName);
+  const originalId = await seat(first);
+
+  const friend = await player(t);
+  await friend.goto(coopLobby);
+  await friend.fill("#username-input", "Ava");
+  await friend.fill("#room-id-input", roomName);
+  await friend.click("#open-room-btn");
+  await waitForConnections(friend);
+  assert.notEqual(await seat(friend), originalId);
+  await waitForText(friend, ".player.me .name", "Ava (2)");
+  await first.keyboard.type("CRA");
+  await waitForText(friend, "#cell-0-2", "A");
+  await first.click("#restart-vote-btn");
+  await waitForText(friend, "#restartStatus", "Ava (1)");
+  const before = await room();
+  await first.close();
+  await waitForText(friend, "#playerQueue", "Away");
+
+  const reopened = await host.newPage();
+  await reopened.goto(invite);
+  await waitForConnections(reopened);
+  assert.equal(await seat(reopened), originalId);
+  assert.deepEqual(await room(), before);
+  await chat(reopened, friend);
+  await waitForText(friend, "#textMessages .theirs strong", "Ava (1)");
+  await reopened.close();
+  await waitForText(friend, "#playerQueue", "Away");
+
+  const byName = await host.newPage();
+  await byName.goto(coopLobby);
+  await byName.fill("#room-id-input", roomName.toUpperCase());
+  await byName.click("#open-room-btn");
+  await waitForConnections(byName);
+  assert.equal(await seat(byName), originalId);
+  assert.deepEqual(await room(), before);
+  await byName.click("#leave-room-btn");
+  await byName.waitForSelector("#username-input");
+  assert.equal((await room()).players.length, 1);
+  await byName.goto(invite);
+  await waitForConnections(byName);
+  assert.notEqual(await seat(byName), originalId);
+  assert.equal((await room()).players.length, 2);
+});
+
+test("co-op rejoin upgrades a tab-only seat and a late disconnect cannot erase its replacement", async t => {
+  const owner = await player(t);
+  const { invite, id } = await createCoopRoom(owner, "upgrade-" + Date.now());
+  const key = "room-member:coop:" + id;
+  const guest = await profile(t);
+  const oldTab = await guest.newPage();
+  await oldTab.goto(invite);
+  await waitForConnections(oldTab);
+  const original = await seat(oldTab);
+
+  // Simulate an open tab from before Co-op memberships persisted across tabs.
+  await oldTab.evaluate(key => {
+    sessionStorage.setItem(key, localStorage.getItem(key));
+    localStorage.removeItem(key);
+  }, key);
+  await oldTab.reload();
+  await waitForConnections(oldTab);
+  assert.equal(await seat(oldTab), original);
+  assert.equal(await oldTab.evaluate(key => sessionStorage.getItem(key), key), null);
+  await lifecycle(oldTab, "pagehide");
+  await waitForText(owner, "#playerQueue", "Away");
+
+  const current = await guest.newPage();
+  await current.goto(invite);
+  await waitForConnections(current);
+  assert.equal(await seat(current), original);
+  await current.click("#leave-room-btn");
+  await current.waitForSelector("#username-input");
+  assert.equal(await current.evaluate(key => localStorage.getItem(key), key), null);
+  await current.goto(invite);
+  await waitForConnections(current);
+  const replacement = await seat(current);
+  assert.notEqual(replacement, original);
+
+  await oldTab.bringToFront();
+  await lifecycle(oldTab, "pageshow");
+  await oldTab.waitForSelector("#username-input");
+  await current.reload();
+  await waitForConnections(current);
+  assert.equal(await seat(current), replacement);
+  assert.equal(await current.locator(".player").count(), 2);
+});
+
+test("co-op rejoin shares a seat across simultaneous tabs and restores a seat in a full room", async t => {
+  const owner = await player(t);
+  const { invite, roomUrl, room } = await createCoopRoom(owner, "tabs-" + Date.now());
+  const guest = await profile(t);
+  const tabs = await Promise.all([guest.newPage(), guest.newPage()]);
+  await Promise.all(tabs.map(tab => tab.goto(invite).then(() => waitForConnections(tab))));
+  const playerId = await seat(tabs[0]);
+  assert.equal(await seat(tabs[1]), playerId);
+  assert.equal((await room()).players.length, 2);
+  await Promise.all(tabs.map(tab => tab.close()));
+  await waitForText(owner, "#playerQueue", "Away");
+
+  for (let i = 0; i < 4; i++) {
+    const response = await fetch(roomUrl + "/join", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: "Friend " + i }),
+    });
+    assert.ok(response.ok);
+  }
+  const returned = await guest.newPage();
+  await returned.goto(invite);
+  await waitForConnections(returned);
+  assert.equal(await seat(returned), playerId);
+  assert.equal(await returned.locator(".player").count(), 6);
+  const stranger = await player(t);
+  await stranger.goto(invite);
+  await waitForText(stranger, "#app", "room is full");
+});
+
 test("co-op preserves the current turn, draft and chat across mobile interruptions", async t => {
   const a = await player(t, true);
   const b = await player(t);
@@ -278,6 +459,8 @@ test("Versus broadcasts readiness, protects guesses, and shares results and rema
   const invite = a.url();
   const code = new URL(invite).searchParams.get("room");
   assert.match(code, /^[A-Z2-9]{6}$/);
+  const key = "room-member:versus:" + code;
+  assert.equal(await a.evaluate(key => sessionStorage.getItem(key) !== null && localStorage.getItem(key) === null, key), true);
   await a.click("#versus-ready-btn");
   await waitForText(a, "#versus-ready-btn", "Unready");
   assert.equal(await a.getAttribute("#room", "data-phase"), "LOBBY");
