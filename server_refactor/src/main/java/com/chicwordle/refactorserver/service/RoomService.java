@@ -92,12 +92,7 @@ public class RoomService {
         RoomState room = requireRoom(roomId);
         String username = sanitizeUsername(request.username());
 
-        boolean duplicateUsername = room.getPlayers()
-            .stream()
-            .anyMatch(player -> player.username().equalsIgnoreCase(username));
-        if (duplicateUsername) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already exists in room");
-        }
+        // Friends may share a display name. Only a valid resume token can reopen a seat.
         if (room.getPlayers().size() >= MAX_PLAYERS_PER_ROOM) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Room is full");
         }
@@ -126,13 +121,6 @@ public class RoomService {
         RoomState room = requireRoom(roomId);
         String sanitizedUserId = sanitizeUserId(userId);
         String sanitizedUsername = sanitizeUsername(username);
-
-        boolean duplicateUsername = room.getPlayers()
-            .stream()
-            .anyMatch(player -> !player.playerId().equals(sanitizedUserId) && player.username().equalsIgnoreCase(sanitizedUsername));
-        if (duplicateUsername) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already exists in room");
-        }
 
         List<PlayerState> updatedPlayers = room.getPlayers()
             .stream()

@@ -55,7 +55,7 @@ type GameEventPayload =
 
 declare const confetti: ((options: Record<string, unknown>) => void) | undefined;
 
-const REFRACTOR_API_URL = "";
+const roomsUrl = "/api/rooms";
 const app = document.getElementById("app");
 const DEFAULT_KEYBOARD_CLASS = "kbd kbd-xl text-pink-200 bg-black";
 const CONTROL_KEY_CLASS = "kbd text-pink-200 bg-black";
@@ -63,6 +63,7 @@ const USERNAME_MAX_LENGTH = 15;
 
 let chatSocket: ReturnType<typeof connectChat> | null = null;
 let gameSocket: ReturnType<typeof connectSocket> | null = null;
+let localPlayerId: string | null = null;
 let gameplayReady = false;
 let keyboardEffectsBound = false;
 let gameplayInputBound = false;
@@ -136,14 +137,18 @@ function setLocalPlayerUsername(username: string) {
   return updatedUser;
 }
 
-function getRoomMembership(roomId: string) {
-  return getMember("coop", roomId)?.playerId;
+// Number only matching names in turn order. The saved username stays unchanged.
+function displayName(playerId: string, username: string) {
+  const matches = latestSnapshot?.players.filter(player => player.username.toLowerCase() === username.toLowerCase());
+  if (!matches || matches.length < 2) return username;
+  const index = matches.findIndex(player => player.playerId === playerId);
+  return index < 0 ? username : `${username} (${index + 1})`;
 }
 
-function roomChooserMarkup(defaultRoomName: string, invited = false) {
+function roomChooserMarkup(defaultRoomName: string) {
   const currentUser = ensureLocalPlayer();
   const safeRoomName = escapeHtml(defaultRoomName);
-  const recentRoomLabel = !invited && defaultRoomName
+  const recentRoomLabel = defaultRoomName
     ? `<p class="mt-2 text-sm italic text-black/70">Recent room: <span class="font-bold">${safeRoomName}</span></p>`
     : "";
   return `
@@ -151,7 +156,7 @@ function roomChooserMarkup(defaultRoomName: string, invited = false) {
     <h1 class="game-title">WORDLE</h1>
     <section class="room-panel">
       <h2>Co-op</h2>
-      <p class="subtitle">${invited ? "Choose a username to join your teammates." : "Create a room or enter a friend’s room name to join."}</p>
+      <p class="subtitle">Create a room or enter a friend’s room name to join.</p>
       ${recentRoomLabel}
       <div class="room-fields">
         <label>Username
@@ -159,10 +164,10 @@ function roomChooserMarkup(defaultRoomName: string, invited = false) {
             placeholder="Username" maxlength="${USERNAME_MAX_LENGTH}" />
         </label>
         <label>Room name
-          <input id="room-id-input" value="${safeRoomName}" placeholder="Room name" ${invited ? "readonly" : ""} />
+          <input id="room-id-input" value="${safeRoomName}" placeholder="Room name" maxlength="40" />
         </label>
-        ${invited ? "" : `<button id="create-room-btn" class="btn bg-black text-pink-300">Create room</button>`}
-        <button id="open-room-btn" class="btn bg-black text-pink-300">${invited ? "Join room" : "Join existing room"}</button>
+        <button id="create-room-btn" class="btn bg-black text-pink-300">Create room</button>
+        <button id="open-room-btn" class="btn bg-black text-pink-300">Join existing room</button>
       </div>
       <nav class="room-links">
         <a href="../multiplayer/" class="text-link">← Change mode</a>
@@ -288,15 +293,16 @@ function gameMarkup() {
   `;
 }
 
-function renderLanding(defaultRoomName = getRecentRoomName() ?? "", invited = false) {
+function renderLanding(defaultRoomName = getRecentRoomName() ?? "") {
   if (!app) return;
   chatSocket?.stop();
   gameSocket?.stop();
   chatSocket = gameSocket = null;
+  localPlayerId = null;
   lastTerminalSignature = null;
   latestSnapshot = null;
   app.className = "room-entry";
-  app.innerHTML = roomChooserMarkup(defaultRoomName, invited);
+  app.innerHTML = roomChooserMarkup(defaultRoomName);
   bindLandingControls();
 }
 
@@ -371,97 +377,70 @@ function applySnapshot(snapshot: RoomSnapshot, options?: { revealRowIndex?: numb
   syncGameOverModal(snapshot);
 }
 
-async function fetchRoom(roomId: string) {
-  const response = await fetch(`${REFRACTOR_API_URL}/api/rooms/${encodeURIComponent(roomId)}`);
-  if (!response.ok) {
-    throw new Error(`Failed to load room snapshot (${response.status})`);
-  }
-  return normalizeSnapshot((await response.json()) as RoomSnapshot);
-}
-
-async function fetchRoomByName(roomName: string) {
-  const params = new URLSearchParams({ roomName });
-  const response = await fetch(`${REFRACTOR_API_URL}/api/rooms/by-name?${params}`);
-  if (!response.ok) {
-    throw new Error(`Failed to load room snapshot (${response.status})`);
-  }
-  return normalizeSnapshot((await response.json()) as RoomSnapshot);
-}
-
-async function enterRoom(url: string, payload: unknown) {
-  const response = await fetch(url, {
+async function roomRequest<T>(path: string, body?: object): Promise<T> {
+  const response = await fetch(roomsUrl + path, body ? {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    throw new Error((await response.text()) || `Request failed (${response.status})`);
+    body: JSON.stringify(body),
+  } : undefined);
+  if (response.status === 404) throw new Error("That room does not exist.");
+  if (response.status === 409) {
+    throw new Error(path === "" ? "That room already exists. Join it or choose a different room name."
+      : "That room is full. Returning players can reopen it in their original browser.");
   }
-  const joined = await response.json() as RoomSnapshot & Membership;
+  if (!response.ok) throw new Error("Unable to open that room right now.");
+  return response.json();
+}
+
+async function enterRoom(path: string, payload: object) {
+  const joined = await roomRequest<Membership & { roomId: string }>(path, payload);
   rememberMember("coop", joined.roomId, joined);
   openRoom(joined.roomId, joined, true);
 }
 
-function bindLandingControls() {
-  document.getElementById("create-room-btn")?.addEventListener("click", async () => {
-    try {
-      const usernameInput = document.getElementById("username-input") as HTMLInputElement | null;
-      const user = setLocalPlayerUsername(usernameInput?.value ?? "");
-      const roomName = (document.getElementById("room-id-input") as HTMLInputElement | null)?.value?.trim();
-      if (!roomName) {
-        showLandingToast("Enter a room name.");
-        return;
-      }
-      await enterRoom(`${REFRACTOR_API_URL}/api/rooms`, {
-        roomName,
-        hostUsername: user.username,
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Unable to create room";
-      if (message.toLowerCase().includes("already exists") || message.includes("(409)")) {
-        showLandingToast("That room already exists, try another name");
-        return;
-      }
-      showLandingToast(message.toLowerCase().includes("room name") ? message : "Unable to create room right now.");
+async function joinRoom(roomId: string, username?: string) {
+  // Reconnect directly, including when all six seats are occupied. Only the
+  // server-issued token in the first socket frame can authenticate this seat.
+  async function joinOrResume() {
+    const member = getMember("coop", roomId);
+    if (member) {
+      openRoom(roomId, member);
+      return;
     }
-  });
+    await enterRoom(`/${encodeURIComponent(roomId)}/join`, { username: username ?? ensureLocalPlayer().username });
+  }
 
-  document.getElementById("open-room-btn")?.addEventListener("click", async () => {
+  // Two new tabs can open the same invitation before either POST has returned.
+  if (navigator.locks) return navigator.locks.request(`coop-join:${roomId}`, joinOrResume);
+  return joinOrResume();
+}
+
+function bindLandingControls() {
+  const create = document.querySelector<HTMLButtonElement>("#create-room-btn")!;
+  const join = document.querySelector<HTMLButtonElement>("#open-room-btn")!;
+  async function submit(creating: boolean) {
+    if (create.disabled || join.disabled) return;
+    create.disabled = join.disabled = true;
     try {
-      const usernameInput = document.getElementById("username-input") as HTMLInputElement | null;
-      const user = setLocalPlayerUsername(usernameInput?.value ?? "");
-      const roomName = (document.getElementById("room-id-input") as HTMLInputElement | null)?.value?.trim();
-      const invitedRoomId = getRoomId();
-      if (!roomName && !invitedRoomId) {
-        throw new Error("Room name is required");
-      }
-      const existingSnapshot = roomName
-        ? await fetchRoomByName(roomName)
-        : await fetchRoom(invitedRoomId!);
-      const targetRoomId = existingSnapshot.roomId;
-      const member = getMember("coop", targetRoomId);
-      if (member && existingSnapshot.players.some(player => player.playerId === member.playerId)) {
-        openRoom(targetRoomId, member);
+      const roomName = document.querySelector<HTMLInputElement>("#room-id-input")!.value.trim();
+      if (!roomName) throw new Error("Enter a room name.");
+      const { username } = setLocalPlayerUsername(document.querySelector<HTMLInputElement>("#username-input")!.value);
+      if (creating) {
+        await enterRoom("", { roomName, hostUsername: username });
       } else {
-        await enterRoom(`/api/rooms/${targetRoomId}/join`, { username: user.username });
+        const params = new URLSearchParams({ roomName });
+        const room = await roomRequest<RoomSnapshot>(`/by-name?${params}`);
+        await joinRoom(room.roomId, username);
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Unable to open room";
-      if (message.includes("(404)")) {
-        showLandingToast("That room does not exist. Click Create Room instead.");
-        return;
-      }
-      if (message.toLowerCase().includes("room is full")) {
-        showLandingToast("That room is full.");
-        return;
-      }
-      if (message.toLowerCase().includes("username already exists")) {
-        showLandingToast("That username is already taken in this room.");
-        return;
-      }
-      showLandingToast("Unable to join that room right now.");
+      showLandingToast(error instanceof Error ? error.message : "Unable to open that room right now.");
+    } finally {
+      create.disabled = join.disabled = false;
     }
-  });
+  }
+
+  create.onclick = () => submit(true);
+  join.onclick = () => submit(false);
 }
 
 function showLandingToast(message: string) {
@@ -480,9 +459,10 @@ function showLandingToast(message: string) {
 }
 
 function openRoom(roomId: string, member: Membership, announce = false) {
+  localPlayerId = member.playerId;
   window.history.replaceState({}, "", `${location.pathname}?room=${encodeURIComponent(roomId)}`);
   renderGameShell();
-  chatSocket = connectChat("/ws/chat", roomId, member, announce);
+  chatSocket = connectChat("/ws/chat", roomId, member, announce, displayName);
   gameSocket = connectSocket<GameEventResponse | { type: "error"; message: string }>({
     path: "/ws/game", roomId, member,
     onStatus(ready) {
@@ -491,10 +471,10 @@ function openRoom(roomId: string, member: Membership, announce = false) {
       document.getElementById("gameConnection")!.textContent = ready ? "" : "Connecting to room…";
     },
     onEnd(reason) {
-      forgetMember("coop", roomId);
+      forgetMember("coop", roomId, member);
       history.replaceState({}, "", location.pathname);
       renderLanding();
-      if (reason === "expired") showLandingToast("This room or membership is no longer available.");
+      if (reason === "expired") showLandingToast("Your saved seat is no longer available. Try joining the room again.");
     },
     onMessage(payload) {
       if (payload.type === "error") {
@@ -506,11 +486,13 @@ function openRoom(roomId: string, member: Membership, announce = false) {
       const me = snapshot.players.find(player => player.playerId === member.playerId);
       const previousName = latestSnapshot?.players.find(player => player.playerId === member.playerId)?.username;
       if (me && me.username !== previousName) setLocalPlayerUsername(me.username);
+      const previousTurn = latestSnapshot?.currentTurn;
       const revealRowIndex = findRevealRowIndex(latestSnapshot, snapshot);
       applySnapshot(snapshot, { revealRowIndex });
       if (payload.type === "invalidGuess") wiggleCurrentRow(snapshot);
       if (payload.pointsAwarded > 0 && payload.scoringUsername) {
-        showPointsToast(payload.scoringUsername, payload.pointsAwarded);
+        const scorer = previousTurn ? displayName(previousTurn.playerId, payload.scoringUsername) : payload.scoringUsername;
+        showPointsToast(scorer, payload.pointsAwarded);
       }
     },
   });
@@ -768,8 +750,7 @@ function bindRoomActions() {
     if (target.id === "take-turn-btn") {
       action = { type: "takeTurn" };
     } else if (target.id === "update-username-btn") {
-      const myId = getRoomMembership(latestSnapshot.roomId);
-      const name = latestSnapshot.players.find(player => player.playerId === myId)?.username;
+      const name = latestSnapshot.players.find(player => player.playerId === localPlayerId)?.username;
       const username = window.prompt("Update your username", name)?.trim().slice(0, USERNAME_MAX_LENGTH);
       if (!username) return;
       action = { type: "renameUser", username };
@@ -798,8 +779,7 @@ function wiggleCurrentRow(snapshot: RoomSnapshot) {
 function renderGameStatusPanel(snapshot: RoomSnapshot) {
   const online = snapshot.players.filter(player => player.connected);
   const voters = online.filter(player => snapshot.resetConfirmedPlayerIds.includes(player.playerId));
-  const myId = getRoomMembership(snapshot.roomId);
-  const voted = voters.some(player => player.playerId === myId);
+  const voted = voters.some(player => player.playerId === localPlayerId);
 
   document.getElementById("gameStatusTitle")!.textContent = snapshot.status === "COMPLETED" ? "Solved!"
     : snapshot.status === "FAILED" ? "Out of guesses" : "Restart game";
@@ -814,7 +794,7 @@ function renderGameStatusPanel(snapshot: RoomSnapshot) {
   }
 
   const count = `${voters.length} of ${online.length} votes`;
-  const names = voters.map(player => player.username).join(", ");
+  const names = voters.map(player => displayName(player.playerId, player.username)).join(", ");
   document.getElementById("restartStatus")!.textContent = online.length === 1 ? "Only you are online."
     : names ? `${count} · ${names}` : count;
   const button = document.getElementById("restart-vote-btn")!;
@@ -830,24 +810,22 @@ function isLocalUsersTurn() {
   if (!latestSnapshot) {
     return false;
   }
-  const membership = getRoomMembership(latestSnapshot.roomId);
-  return Boolean(gameplayReady && !isTerminalStatus(latestSnapshot.status) && membership && latestSnapshot.currentTurn?.playerId === membership);
+  return gameplayReady && !isTerminalStatus(latestSnapshot.status) && latestSnapshot.currentTurn?.playerId === localPlayerId;
 }
 
 function renderPlayerQueue(snapshot: RoomSnapshot) {
   const queue = document.getElementById("playerQueue")!;
-  const myId = getRoomMembership(snapshot.roomId);
   const players = [...snapshot.players].sort((a, b) => a.turnOrder - b.turnOrder);
   const current = isTerminalStatus(snapshot.status) ? null : snapshot.currentTurn;
   const online = players.filter(player => player.connected);
   const next = current && (online.find(player => player.turnOrder > current.turnOrder) ?? online[0]);
 
   const cards = players.map(player => {
-    const mine = player.playerId === myId;
+    const mine = player.playerId === localPlayerId;
     const playing = player.connected && player.playerId === current?.playerId;
     const status = !player.connected ? "Away" : playing ? (mine ? "Your turn" : "Playing")
       : player === next ? "Up next" : current ? "Waiting" : "";
-    const card = playerCard(player, mine, status, playing);
+    const card = playerCard({ ...player, username: displayName(player.playerId, player.username) }, mine, status, playing);
     card.append(element("span", "player-score", `${player.gameScore} game · ${player.totalScore} total`));
     return card;
   });
@@ -865,7 +843,7 @@ function renderScoreList(snapshot: RoomSnapshot) {
     <div class="flex items-center justify-between rounded-md border ${index === 0 ? "border-pink-300 bg-white" : "border-black bg-white/70"}">
       <div class="flex items-center gap-3 p-3">
         <span class="text-sm font-bold p-2 ${index === 0 ? "text-pink-300" : "text-black"}">#${index + 1}</span>
-        <span class="font-bold text-black">${escapeHtml(player.username)}</span>
+        <span class="font-bold text-black">${escapeHtml(displayName(player.playerId, player.username))}</span>
       </div>
       <div class="p-2 text-right">
         <div class="text-sm font-bold text-black">${player.gameScore} game pts</div>
@@ -886,7 +864,7 @@ function renderResetVoteList(snapshot: RoomSnapshot) {
     return `
       <label class="label cursor-default justify-start gap-4">
         <input type="checkbox" class="checkbox border-pink-300 bg-white [--chkbg:theme(colors.pink.300)] [--chkfg:black]" ${checked ? "checked" : ""} disabled />
-        <span class="label-text text-black">${escapeHtml(player.username)}</span>
+        <span class="label-text text-black">${escapeHtml(displayName(player.playerId, player.username))}</span>
       </label>
     `;
   }).join("");
@@ -907,7 +885,6 @@ function syncGameOverModal(snapshot: RoomSnapshot) {
   const modalWord = document.getElementById("gameOverWord");
   const modalDefinition = document.getElementById("gameOverDefinition");
   const modalCheckbox = document.getElementById("modal-reset-vote-checkbox") as HTMLInputElement | null;
-  const membership = getRoomMembership(snapshot.roomId);
 
   if (modalTitle) {
     modalTitle.textContent = snapshot.status === "COMPLETED" ? "You got it!" : snapshot.status === "FAILED" ? "Nice try!" : "Restart Game";
@@ -920,8 +897,8 @@ function syncGameOverModal(snapshot: RoomSnapshot) {
       ? snapshot.wordDefinition.map((definition) => `<span class="italic">${escapeHtml(capitalizeDefinition(definition))}</span>`).join(" ")
       : "Definition unavailable";
   }
-  if (modalCheckbox && membership) {
-    modalCheckbox.checked = snapshot.resetConfirmedPlayerIds.includes(membership);
+  if (modalCheckbox && localPlayerId) {
+    modalCheckbox.checked = snapshot.resetConfirmedPlayerIds.includes(localPlayerId);
   }
 
   renderResetVoteList(snapshot);
@@ -1007,39 +984,15 @@ function capitalizeDefinition(definition: string) {
 }
 
 async function bootstrap() {
+  const roomId = getRoomId();
+  if (!roomId) {
+    renderLanding();
+    return;
+  }
   try {
-    const roomId = getRoomId();
-    if (!roomId) {
-      renderLanding();
-      return;
-    }
-
-    // The tab can reconnect directly even if a one-off HTTP request would fail offline.
-    const membership = getMember("coop", roomId);
-    if (membership) {
-      openRoom(roomId, membership);
-      return;
-    }
-    const user = ensureLocalPlayer();
-    const snapshot = await fetchRoom(roomId);
-    setRecentRoom(roomId, snapshot.roomName);
-    const usernameAvailable = !snapshot.players.some((player) => player.username.toLowerCase() === user.username.toLowerCase());
-    if (usernameAvailable) {
-      await enterRoom(`/api/rooms/${snapshot.roomId}/join`, { username: user.username });
-      return;
-    }
-
-    renderLanding(snapshot.roomName, true);
-    showLandingToast("That room is already using your saved username. Update it to join.");
+    await joinRoom(roomId);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    if (message.includes("(404)")) {
-      window.history.replaceState({}, "", window.location.pathname);
-      renderLanding("", false);
-      showLandingToast("That room no longer exists.");
-      return;
-    }
-    renderError(message);
+    renderError(error instanceof Error ? error.message : "Unable to open that room right now.");
   }
 }
 

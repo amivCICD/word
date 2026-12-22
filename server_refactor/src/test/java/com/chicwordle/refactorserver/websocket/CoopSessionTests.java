@@ -1,6 +1,7 @@
 package com.chicwordle.refactorserver.websocket;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -10,6 +11,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.chicwordle.refactorserver.domain.BoardCell;
 import com.chicwordle.refactorserver.domain.CreateRoomRequest;
@@ -90,6 +92,34 @@ class CoopSessionTests {
     }
 
     @Test
+    void friendsWithTheSameNameCanReclaimOnlyTheirOwnSeatEvenInAFullRoom() throws IOException {
+        var first = game(host);
+        var guest = service.joinRoom(roomId, new JoinRoomRequest("Ava"));
+        var second = game(guest);
+        assertThat(host.playerId()).isNotEqualTo(guest.playerId());
+        assertThat(host.resumeToken()).isNotEqualTo(guest.resumeToken());
+        second.send(Map.of("type", "renameUser", "username", "AVA"));
+        first.send(Map.of("type", "append", "letter", "C"));
+        first.disconnect();
+        for (int i = 0; i < 4; i++) {
+            service.joinRoom(roomId, new JoinRoomRequest("Friend " + i));
+        }
+        assertThatThrownBy(() -> service.joinRoom(roomId, new JoinRoomRequest("Ava")))
+            .isInstanceOf(ResponseStatusException.class).hasMessageContaining("Room is full");
+
+        var resumed = game(host);
+        resumed.send(Map.of("type", "append", "letter", "R"));
+        var snapshot = service.getRoomSnapshot(roomId);
+        assertThat(snapshot.players()).hasSize(6);
+        assertThat(snapshot.players().get(1).username()).isEqualTo("AVA");
+        assertThat(snapshot.currentTurn().playerId()).isEqualTo(host.playerId());
+        assertThat(snapshot.board().rows().get(0).cells().get(1).letter()).isEqualTo("R");
+        second.send(Map.of("type", "leave"));
+        assertThat(game(guest).closeStatus.getCode()).isEqualTo(4401);
+        assertThat(service.getRoomSnapshot(roomId).currentTurn()).isEqualTo(snapshot.currentTurn());
+    }
+
+    @Test
     void lateCloseCannotDisconnectReplacementAndOnlyExplicitLeaveRevokesSeat() throws IOException {
         var first = game(host);
         var second = game(host);
@@ -136,7 +166,7 @@ class CoopSessionTests {
     }
 
     @Test
-    void chatUsesTabIdentityAndDoesNotAffectGameplayPresence() throws IOException {
+    void chatUsesMembershipAndDoesNotAffectGameplayPresence() throws IOException {
         var game = game(host);
         var guest = service.joinRoom(roomId, new JoinRoomRequest("Bea"));
         var a = new TestSocket(handler, "/ws/chat", roomId, host.resumeToken());
