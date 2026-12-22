@@ -23,7 +23,7 @@ function playerCard(player: Player | undefined, mine: boolean, active: boolean) 
   const card = element("div", `player${mine ? " me" : ""}`);
   if (!player) {
     card.classList.add("empty-seat");
-    card.append(element("b", "avatar", "?"), element("strong", "name", "Opponent"), element("span", "seat-state", "Waiting to join"));
+    card.append(element("strong", "name", "Opponent"), element("span", "seat-state", "Waiting to join"));
     return card;
   }
   const name = element("strong", "name", player.username);
@@ -32,11 +32,6 @@ function playerCard(player: Player | undefined, mine: boolean, active: boolean) 
   line.append(name);
   if (mine) line.append(element("span", "you", "You"));
 
-  if (!active) {
-    const avatar = element("b", "avatar", Array.from(player.username)[0].toUpperCase());
-    avatar.setAttribute("aria-hidden", "true");
-    card.append(avatar);
-  }
   card.append(line);
   const progress = player.finished ? "Finished" : `${player.guesses}/6 guesses`;
   const status = !player.connected ? "Away" : active ? progress : player.ready ? "✓ Ready" : "Not ready";
@@ -133,8 +128,6 @@ export function renderRoom(snapshot: VersusRoomSnapshot, me: Player, opponent: P
   }
   const button = el<HTMLButtonElement>("versus-ready-btn");
   button.textContent = me.ready ? "Unready" : results && opponent ? "Ready for rematch" : "Ready";
-  button.classList.toggle("secondary", me.ready);
-  button.classList.toggle("primary", !me.ready);
   button.setAttribute("aria-pressed", String(me.ready));
   if (!countdown) {
     el("readyStatus").textContent = !opponent ? "Share the link or code to invite a friend."

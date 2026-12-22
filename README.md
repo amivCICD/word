@@ -18,7 +18,7 @@ npm ci
 npm run dev
 ```
 
-Open [co-op](http://localhost:5173/multi_player_refactor/) or [Versus Mode](http://localhost:5173/versus_refactor/). Vite proxies API and WebSocket traffic to Spring Boot on port 1985, so local requests stay same-origin in the browser.
+Open [Chic Wordle](http://localhost:5173/) and select [Play multiplayer](http://localhost:5173/multiplayer/) to choose Co-op or Versus. Room links still go straight to the invited game. Vite proxies API and WebSocket traffic to Spring Boot on port 1985, so local requests stay same-origin in the browser.
 
 To serve the built site from Spring Boot, run `npm run buildCSS` and `npm run build` before packaging `server_refactor`. The Dockerfile already runs both steps.
 

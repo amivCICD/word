@@ -1,17 +1,18 @@
 <!doctype html>
-<html lang="en" scroll-behavior="smooth" class="h-screen bg-white m-0">
+<html lang="en" class="game-background">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="stylesheet" href="./style.css" type="text/css" />
+    <link rel="stylesheet" href="./src_refactor/shared/game.css" />
     <link rel="shortcut icon" href="./favicon.ico" type="image/x-icon">
     <link rel="icon" href="./favicon.ico" type="image/x-icon">
     <title>Chic Wordle</title>
 
   </head>
-  <body class="bg-[url('/cozy_blanket.webp')] bg-cover bg-no-repeat h-screen">
+  <body>
     <div id="app" class="bg-transparent h-fit mx-auto">
-      <div class="bg-transparent p-1 sm:p-4 flex flex-row items-center justify-start pb-14">
+      <div class="single-header bg-transparent p-1 sm:p-4 flex flex-row items-center justify-start pb-14">
 
         <div class="drawer w-fit sm:hidden mb-1">
           <input id="my-drawer" type="checkbox" class="drawer-toggle" />
@@ -22,106 +23,97 @@
           <div class="drawer-side">
             <label for="my-drawer" aria-label="close sidebar" class="drawer-overlay"></label>
             <ul class="menu bg-[url('/cozy_blanket.webp')] text-black font-bold text-xl min-h-full w-64 p-4">
-              <li><a href="./multi_player_refactor/" class="btn bg-black text-pink-300">Play Co-op</a></li>
-              <li><a href="./versus_refactor/" class="btn bg-white text-black">Versus Mode</a></li>
               <li class="startNewGame border border-black btn bg-white bg-opacity-50 text-black font-bold text-xl">Start New Game</li>
             </ul>
           </div>
         </div>
-        <h1 class="text-2xl font-bold text-center text-black italic sm:hidden ml-1">WORDLE</h1>
-        <h1 class="text-2xl sm:text-4xl font-bold text-center text-black italic mx-auto hidden sm:flex">WORDLE</h1>
+        <h1 class="game-title ml-1">WORDLE</h1>
       </div>
 
-      <!-- GAME BOXES -->
-      <div class="grid grid-rows-6 grid-cols-5 place-items-center mx-auto gap-none sm:gap-1 w-fit">
-        <div class="word-row bg-black row-start-1 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-1 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-1 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-1 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-1 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
+      <div class="game-play">
+        <!-- GAME BOXES -->
+        <div class="game-board">
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
 
-        <div class="word-row bg-black row-start-2 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-2 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-2 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-2 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-2 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
 
-        <div class="word-row bg-black row-start-3 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-3 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-3 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-3 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-3 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
 
-        <div class="word-row bg-black row-start-4 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-4 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-4 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-4 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-4 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
 
-        <div class="word-row bg-black row-start-5 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-5 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-5 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-5 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-5 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
 
-        <div class="word-row bg-black row-start-6 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-6 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-6 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-6 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-        <div class="word-row bg-black row-start-6 w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"></div>
-      </div>
-    </div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+          <div class="word-row bg-black text-pink-300"></div>
+        </div>
 
-    <!-- KEYBOARD -->
-    <div class="w-full pt-2 sm:mt-10">
-      <div class="my-1 flex justify-center gap-[1px] sm:gap-1 sm:text-xl font-bold select-none">
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">Q</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">W</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">E</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">R</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">T</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">Y</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">U</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">I</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">O</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">P</kbd>
-      </div>
-      <div class="my-1 flex w-full justify-center gap-[1px] sm:gap-1 sm:text-xl font-bold select-none">
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">A</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">S</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">D</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">F</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">G</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">H</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">J</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">K</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">L</kbd>
-      </div>
-      <div class="my-1 flex w-full justify-center gap-[1px] sm:gap-1 sm:text-xl font-bold select-none">
-        <kbd id="enter" class="kbd text-pink-200 bg-black hover:cursor-pointer h-20">Enter</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">Z</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">X</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">C</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">V</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">B</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">N</kbd>
-        <kbd class="kbd kbd-xl text-pink-200 bg-black h-20">M</kbd>
-        <kbd id="backspace" class="kbd text-pink-200 bg-black font-bold w-16 sm:w-[73px] hover:cursor-pointer h-20">&lBarr;</kbd>
-      </div>
-      <!-- <div class="items-center justify-center pt-6 sm:mt-5 pb-20 hidden sm:flex sm:flex-col gap-4"> -->
-      <div class="items-center justify-center pt-6 sm:mt-5 pb-20 flex flex-col gap-8">
-        <div id="startNewGameBtn" class="startNewGame btn p-2 rounded-md font-bold text-xl text-pink-300 bg-black hidden">Start New Game</div>
-        <div class="flex items-center justify-center">
-          <nav class="flex flex-wrap justify-center gap-3" aria-label="Multiplayer modes">
-            <a href="./multi_player_refactor/" class="btn p-2 rounded-md font-bold text-xl text-pink-300 bg-black">Play Co-op</a>
-            <a href="./versus_refactor/" class="btn p-2 rounded-md font-bold text-xl text-black bg-white border border-black">Versus Mode</a>
-          </nav>
+        <!-- KEYBOARD -->
+        <div class="game-keyboard">
+          <div class="key-row">
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">Q</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">W</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">E</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">R</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">T</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">Y</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">U</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">I</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">O</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">P</kbd>
+          </div>
+          <div class="key-row">
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">A</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">S</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">D</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">F</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">G</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">H</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">J</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">K</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">L</kbd>
+          </div>
+          <div class="key-row">
+            <kbd id="enter" class="kbd text-pink-200 bg-black">Enter</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">Z</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">X</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">C</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">V</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">B</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">N</kbd>
+            <kbd class="kbd kbd-xl text-pink-200 bg-black">M</kbd>
+            <kbd id="backspace" class="kbd text-pink-200 bg-black">&lBarr;</kbd>
+          </div>
         </div>
       </div>
-
     </div>
 
-
+    <div class="single-actions items-center justify-center pt-6 sm:mt-5 pb-20 flex flex-col gap-8">
+      <div id="startNewGameBtn" class="startNewGame btn p-2 rounded-md font-bold text-xl text-pink-300 bg-black hidden">Start New Game</div>
+      <a href="./multiplayer/" class="btn p-2 rounded-md font-bold text-xl text-pink-300 bg-black">Play multiplayer</a>
+    </div>
 
     <script type="module">
       import { typeOutGuess } from "./src/multiplayer/guess_related/typeOutGuess_singleplayer.ts"; // in multi player folder but not multiplayer
@@ -230,6 +222,7 @@
       });
 
       document.addEventListener('keydown', e => {
+        if (!gameState || e.target.closest?.('a')) return;
         if (rowGameState.getRowLetterCount() === 5 && guessStarted.getGuessStarted()) {
           // console.log("rowGameState === 5 && guessStarted".toUpperCase());
           return;
@@ -279,6 +272,7 @@
       });
       allKeysExceptBSEnter.forEach((keys) => {
         keys.addEventListener('click', e => {
+          if (!gameState) return;
           let letter = e.target.innerHTML;
           let filteredValue = checkInputValues(letter)
           typeOutGuess(
@@ -297,6 +291,7 @@
       });
 
       document?.getElementById('backspace').addEventListener('click', e => {
+        if (!gameState) return;
         typeOutGuess(
           "BACKSPACE",
           gameState,
@@ -305,6 +300,7 @@
         );
       });
       document?.getElementById('enter').addEventListener('click', e => {
+        if (!gameState) return;
         typeOutGuess(
           "ENTER",
           gameState,
