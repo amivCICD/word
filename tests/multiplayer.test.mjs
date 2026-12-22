@@ -178,6 +178,48 @@ async function createCoopRoom(page, roomName) {
   return { invite, id, roomUrl, room: async () => (await fetch(roomUrl)).json() };
 }
 
+test("co-op results can be reviewed until the next puzzle", async t => {
+  const page = await player(t, true);
+  await page.setViewportSize({ width: 320, height: 568 });
+  // Use the room's real connection and supply both outcomes without relying on a random solution.
+  let game;
+  await page.routeWebSocket("**/ws/game", socket => {
+    game = socket;
+    socket.connectToServer();
+  });
+  const { invite, room } = await createCoopRoom(page, "results-" + Date.now());
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: text => { window.copiedLink = text; } } });
+  });
+  await page.getByRole("button", { name: "Copy game link" }).tap();
+  await waitForText(page, "#copy-room-link-btn", "Copied");
+  assert.equal(await page.evaluate(() => window.copiedLink), invite);
+  await waitForText(page, "#copy-room-link-btn", "Copy game link");
+  const links = page.locator("#gameStatusPanel footer button");
+  assert.equal(await links.evaluateAll(buttons => new Set(buttons.map(button => button.offsetTop)).size), 1);
+
+  const review = page.getByRole("button", { name: "Review scoreboard" });
+  const modal = page.locator("#gameOverModal");
+  assert.equal(await review.isVisible(), false);
+  for (const status of ["COMPLETED", "FAILED"]) {
+    const wordDefinition = status === "COMPLETED" ? ["a tall bird"] : ["Definition unavailable"];
+    const snapshot = { ...await room(), status, revealedWord: "CRANE", wordDefinition };
+    game.send(JSON.stringify({ type: "roomState", snapshot }));
+    await modal.waitFor({ state: "visible" });
+    const scores = await page.innerText("#modalScoreList");
+    await modal.getByRole("button", { name: "Close" }).tap();
+    const definition = status === "COMPLETED" ? "A tall bird." : "Unavailable.";
+    assert.deepEqual(await page.locator("#gameAnswer p").allTextContents(), ["Word: CRANE", "Definition: " + definition]);
+    await review.tap();
+    await modal.waitFor({ state: "visible" });
+    assert.equal(await page.innerText("#modalScoreList"), scores);
+    await page.keyboard.press("Escape");
+    await page.tap("#restart-vote-btn");
+    await page.locator("#gameAnswer").waitFor({ state: "hidden" });
+    assert.equal(await review.isVisible(), false);
+  }
+});
+
 test("co-op rejoin by invite and by room name restores the same seat even with matching names", async t => {
   const roomName = "rejoin-" + Date.now();
   const host = await profile(t);

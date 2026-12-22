@@ -60,6 +60,7 @@ const app = document.getElementById("app");
 const DEFAULT_KEYBOARD_CLASS = "kbd kbd-xl text-pink-200 bg-black";
 const CONTROL_KEY_CLASS = "kbd text-pink-200 bg-black";
 const USERNAME_MAX_LENGTH = 15;
+const COPY_GAME_LINK = "Copy game link";
 
 let chatSocket: ReturnType<typeof connectChat> | null = null;
 let gameSocket: ReturnType<typeof connectSocket> | null = null;
@@ -253,17 +254,22 @@ function gameMarkup() {
 
     <section id="gameStatusPanel" class="room-panel">
       <h2 id="gameStatusTitle">Restart game</h2>
-      <div id="gameAnswer" hidden></div>
+      <div id="gameAnswer" hidden>
+        <p><strong>Word:</strong> <span id="answerWord"></span></p>
+        <p><strong>Definition:</strong> <span id="answerDefinition" class="italic"></span></p>
+        <button id="review-scoreboard-btn" class="room-action btn bg-white text-black border border-black"
+          aria-haspopup="dialog" aria-controls="gameOverModal">Review scoreboard</button>
+      </div>
       <p id="restartStatus" role="status"></p>
       <button id="restart-vote-btn" class="room-action btn bg-black text-pink-300" aria-pressed="false" disabled>Vote to restart</button>
       <footer class="room-links">
-        <button id="copy-room-link-btn" class="text-link">Copy link</button>
+        <button id="copy-room-link-btn" class="text-link">${COPY_GAME_LINK}</button>
         <button id="update-username-btn" class="text-link">Edit name</button>
         <button id="leave-room-btn" class="text-link">Leave room</button>
       </footer>
     </section>
 
-    <dialog id="gameOverModal" class="modal text-black">
+    <dialog id="gameOverModal" class="modal text-black" aria-labelledby="gameOverModalTitle">
       <div class="modal-box bg-white border-4 border-pink-200">
         <h3 id="gameOverModalTitle" class="text-xl font-bold text-green-400">Game Over</h3>
         <p class="py-4">The word was: <span class="text-2xl sm:text-4xl text-pink-200 font-bold" id="gameOverWord"></span>!</p>
@@ -732,11 +738,16 @@ function bindRoomActions() {
         await navigator.clipboard.writeText(link);
         target.textContent = "Copied";
         window.setTimeout(() => {
-          target.textContent = "Copy link";
+          target.textContent = COPY_GAME_LINK;
         }, 1200);
       } catch {
-        window.prompt("Copy this room link", link);
+        window.prompt("Copy this game link", link);
       }
+      return;
+    }
+
+    if (target.id === "review-scoreboard-btn") {
+      document.querySelector<HTMLDialogElement>("#gameOverModal")!.showModal();
       return;
     }
 
@@ -783,15 +794,6 @@ function renderGameStatusPanel(snapshot: RoomSnapshot) {
 
   document.getElementById("gameStatusTitle")!.textContent = snapshot.status === "COMPLETED" ? "Solved!"
     : snapshot.status === "FAILED" ? "Out of guesses" : "Restart game";
-  const answer = document.getElementById("gameAnswer")!;
-  answer.hidden = !isTerminalStatus(snapshot.status);
-  if (!answer.hidden) {
-    answer.replaceChildren(element("strong", "", snapshot.revealedWord ?? "Unknown"));
-    for (const definition of snapshot.wordDefinition) {
-      answer.append(element("p", "italic", capitalizeDefinition(definition)));
-    }
-    if (!snapshot.wordDefinition.length) answer.append(element("p", "", "Definition unavailable"));
-  }
 
   const count = `${voters.length} of ${online.length} votes`;
   const names = voters.map(player => displayName(player.playerId, player.username)).join(", ");
@@ -904,10 +906,16 @@ function syncGameOverModal(snapshot: RoomSnapshot) {
   renderResetVoteList(snapshot);
   renderScoreList(snapshot);
 
+  const answer = document.getElementById("gameAnswer")!;
   const signature = `${snapshot.roomId}:${snapshot.status}:${snapshot.revealedWord ?? ""}`;
   if (isTerminalStatus(snapshot.status) && signature !== lastTerminalSignature) {
     revealAnimationChain = revealAnimationChain.then(async () => {
       if (!modal.isConnected || lastTerminalSignature !== signature) return;
+      document.getElementById("answerWord")!.textContent = snapshot.revealedWord ?? "Unknown";
+      const definitions = snapshot.wordDefinition.map(capitalizeDefinition).join("\n");
+      document.getElementById("answerDefinition")!.textContent =
+        !definitions || definitions === "Definition unavailable." ? "Unavailable." : definitions;
+      answer.hidden = false;
       if (snapshot.status === "COMPLETED") {
         fireOffConfetti();
       }
@@ -920,6 +928,7 @@ function syncGameOverModal(snapshot: RoomSnapshot) {
 
   if (!isTerminalStatus(snapshot.status)) {
     lastTerminalSignature = null;
+    answer.hidden = true;
     if (modal.open) {
       modal.close();
     }
