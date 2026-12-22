@@ -1,15 +1,8 @@
-import { getGameState } from "../multiplayer/socket_related/initialize_web_socket";
-import { getLocalCurrentUser } from "../multiplayer/helper_functions/getLocalCurrentUser";
-
-export function showFailureModal(wordOfTheDay) {
-    const gameState = getGameState();
+export function showFailureModal(wordOfTheDay: string, canRestart = true) {
     const failureModal = document.getElementById('failureModal') as HTMLDialogElement | null;
     if (failureModal) { failureModal.showModal(); }
     const wordOfTheDayElement = document.getElementById('wordOfTheDay');
-    if (wordOfTheDayElement) { wordOfTheDayElement.innerHTML = wordOfTheDay; }
+    if (wordOfTheDayElement) { wordOfTheDayElement.textContent = wordOfTheDay; }
 
-    const localCurrentUser = getLocalCurrentUser();
-    if (localCurrentUser.userId.toString() !== gameState.currentPlayer.userId) {
-        document.getElementById("failureModalBtn")?.classList.add('hidden'); // this hides the "Start New Game" button from other users...
-    }
+    document.getElementById("failureModalBtn")?.classList.toggle("hidden", !canRestart);
 }

@@ -1,11 +1,13 @@
 declare var confetti: any;
 
 export function fireOffConfetti() {
+    if (typeof confetti !== "function") return;
+
     let duration = 15 * 1000;
     let animationEnd = Date.now() + duration;
     let defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 0 };
 
-    function randomInRange(min, max) {
+    function randomInRange(min: number, max: number) {
       return Math.random() * (max - min) + min;
     }
 
