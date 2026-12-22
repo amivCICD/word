@@ -86,6 +86,7 @@ test("one multiplayer link opens the mode chooser and co-op keeps its frames aft
   await page.tap(".key-row .kbd");
   await play.press("Enter");
   await page.waitForURL(base + "/multiplayer/");
+  await page.getByRole("heading", { name: "Choose a mode", exact: true }).waitFor();
   await page.getByRole("link", { name: "Versus", exact: true }).tap();
   await page.waitForSelector("#versus-username-input");
   await page.getByRole("link", { name: /Change mode/ }).tap();

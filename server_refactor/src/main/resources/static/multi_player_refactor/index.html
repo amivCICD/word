@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="min-h-screen w-full test">
+<html lang="en" class="game-background">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -12,26 +12,11 @@
         max-width: 100%;
         overflow-y: scroll !important;
         scrollbar-gutter: stable !important;
-        background-image: url('../cozy_blanket.webp');
-        background-size: cover;
-        background-repeat: no-repeat;
-        background-position: center;
-      }
-      body {
-        margin: 0;
-        min-height: 100vh;
-        overflow: visible;
       }
 
       html:has(#gameOverModal[open]) {
         overflow-y: scroll !important;
         scrollbar-gutter: stable !important;
-      }
-
-      body {
-        min-height: 100vh;
-        background-attachment: fixed;
-        overflow-x: hidden;
       }
 
       #gameOverModal,
@@ -88,18 +73,20 @@
         }
       }
     </style>
-    <title>Chic Wordle Multiplayer</title>
-    <script type="module" crossorigin src="../assets/multi_player_refactor-S6tJN0Jr.js"></script>
-    <link rel="modulepreload" crossorigin href="../assets/style-B6hkL934.js">
-    <link rel="stylesheet" crossorigin href="../assets/style-zWbtubLv.css">
+    <title>Co-op · Chic Wordle</title>
+    <script type="module" crossorigin src="../assets/multi_player_refactor-mVyV1hOB.js"></script>
+    <link rel="modulepreload" crossorigin href="../assets/modulepreload-polyfill-B5Qt9EMX.js">
+    <link rel="modulepreload" crossorigin href="../assets/chat-DDIxGSnK.js">
+    <link rel="stylesheet" crossorigin href="../assets/chat-C61p6t0S.css">
+    <link rel="stylesheet" crossorigin href="../assets/style-pviZHEFq.css">
+    <link rel="stylesheet" crossorigin href="../assets/game-Dqa6x2DP.css">
+    <link rel="stylesheet" crossorigin href="../assets/multiplayer-7i5RESqq.css">
   </head>
   <body class="box-border m-0 p-0 w-full">
-    <div id="app" class="bg-transparent w-full min-h-screen mx-auto p-0 sm:p-1 pb-10">
-      <div class="bg-white/70 border border-black rounded-md p-6 text-center text-black">
-        <h1 class="text-2xl sm:text-4xl font-bold italic">WORDLE</h1>
-        <p class="mt-4 font-semibold">Loading multiplayer...</p>
-      </div>
-    </div>
+    <main id="app" class="room-entry">
+      <h1 class="game-title">WORDLE</h1>
+      <p class="room-panel">Loading co-op…</p>
+    </main>
 
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.4.0/dist/confetti.browser.min.js"></script>
   </body>
