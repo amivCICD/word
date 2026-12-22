@@ -5,11 +5,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.util.Locale;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.chicwordle.refactorserver.domain.BoardCell;
 import com.chicwordle.refactorserver.domain.CreateRoomRequest;
 import com.chicwordle.refactorserver.domain.JoinRoomRequest;
 import com.chicwordle.refactorserver.domain.JoinedRoom;
@@ -38,16 +40,38 @@ class CoopSessionTests {
         return new TestSocket(handler, "/ws/game", roomId, member.resumeToken());
     }
 
+    private void submit(TestSocket socket, String guess) throws IOException {
+        when(words.isValidGuess(guess.toLowerCase(Locale.ROOT))).thenReturn(true);
+        for (String letter : guess.split("")) {
+            socket.send(Map.of("type", "append", "letter", letter));
+        }
+        socket.send(Map.of("type", "submit"));
+    }
+
+    @Test
+    void repeatedLettersUseOnlyAvailableCopiesAndKeepTheBestKeyboardClue() throws IOException {
+        var player = game(host);
+        submit(player, "AWAKE"); // The only A in CRANE is already green in position three.
+        var first = service.getRoomSnapshot(roomId);
+        assertThat(first.board().rows().get(0).cells()).extracting(BoardCell::status)
+            .containsExactly("miss", "miss", "correct", "miss", "correct");
+        assertThat(first.players().get(0).gameScore()).isEqualTo(4);
+
+        submit(player, "ABOUT");
+        submit(player, "KAYAK");
+        var board = service.getRoomSnapshot(roomId).board();
+        assertThat(board.rows().get(1).cells().get(0).status()).isEqualTo("present");
+        assertThat(board.rows().get(2).cells()).extracting(BoardCell::status)
+            .containsExactly("miss", "present", "miss", "miss", "miss");
+        assertThat(board.keyboard()).containsEntry("A", "correct");
+    }
+
     @Test
     void allSocketsCanDisappearWithoutLosingTurnDraftScoresOrVote() throws IOException {
         var a = game(host);
         var guest = service.joinRoom(roomId, new JoinRoomRequest("Bea"));
         var b = game(guest);
-        when(words.isValidGuess("crate")).thenReturn(true);
-        for (var letter : "CRATE".split("")) {
-            a.send(Map.of("type", "append", "letter", letter));
-        }
-        a.send(Map.of("type", "submit"));
+        submit(a, "CRATE");
         b.send(Map.of("type", "append", "letter", "C"));
         a.send(Map.of("type", "resetVote", "confirmed", true));
         var before = service.getRoomSnapshot(roomId);

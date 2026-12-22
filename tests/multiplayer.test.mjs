@@ -73,6 +73,38 @@ async function checkLayout(page, width, height) {
   assert.deepEqual(layout, { width, frames: 30, visibleKeys: 28 }, `Game layout at ${width}×${height}`);
 }
 
+test("single-player counts repeated letters per guess and keeps the best keyboard clue", async t => {
+  const page = await player(t, true);
+  for (const [path, word] of [["wordoftheday", "CRANE"], ["newgameword", "APPLE"]]) {
+    await page.route("**/" + path, route => route.fulfill({
+      json: { word }, headers: { "Access-Control-Allow-Origin": "*" },
+    }));
+  }
+  const daily = page.waitForResponse("**/wordoftheday");
+  await page.goto(base + "/");
+  await (await daily).finished();
+
+  async function guess(row, word, expected) {
+    await page.keyboard.type(word);
+    await page.tap("#enter");
+    const tiles = page.locator(".game-board .word-row[data-mark]");
+    await tiles.nth(row * 5 + 4).waitFor();
+    assert.deepEqual(await tiles.evaluateAll(cells => cells.slice(-5).map(cell => cell.dataset.mark)), expected);
+  }
+  const key = letter => page.getByText(letter, { exact: true }).and(page.locator(".kbd"));
+  await guess(0, "AWAKE", ["miss", "miss", "correct", "miss", "correct"]);
+  await guess(1, "KAYAK", ["miss", "present", "miss", "miss", "miss"]);
+  assert.equal(await key("A").getAttribute("data-mark"), "correct");
+
+  await page.tap(".drawer-button");
+  await page.tap(".drawer-side .startNewGame");
+  await page.waitForSelector(".game-board [data-mark]", { state: "detached" });
+  assert.equal(await page.locator(".kbd[data-mark]").count(), 0);
+  await page.tap(".drawer-overlay", { position: { x: 350, y: 100 } });
+  await guess(0, "PAPER", ["present", "present", "correct", "present", "miss"]);
+  assert.equal(await key("P").getAttribute("data-mark"), "correct");
+});
+
 test("one multiplayer link opens the mode chooser and co-op keeps its frames after scoring", async t => {
   const page = await player(t, true);
   // The multiplayer link must work independently of the daily word service.

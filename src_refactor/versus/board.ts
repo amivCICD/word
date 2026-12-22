@@ -1,8 +1,8 @@
-import type { BoardRow, Mark } from "./types";
+import { strongestMark, type Mark } from "../shared/marks";
+import type { BoardRow } from "./types";
 
 const WORD_LENGTH = 5;
 const MAX_ROWS = 6;
-const priority = { miss: 1, present: 2, correct: 3 };
 const label = { miss: "absent", present: "wrong position", correct: "correct" };
 
 export function makeBoard(container: HTMLElement, rows: BoardRow[] = []) {
@@ -79,8 +79,7 @@ export function createBoard(onKey: (key: string) => void) {
       tile.classList.toggle("cursor-tile", playable && index === current);
       setTile(tile, cell?.letter ?? (row === rows.length ? draft[col] ?? "" : ""), cell?.status);
       if (cell) {
-        const existing = keyboard.get(cell.letter);
-        if (!existing || priority[cell.status] > priority[existing]) keyboard.set(cell.letter, cell.status);
+        keyboard.set(cell.letter, strongestMark(keyboard.get(cell.letter), cell.status));
       }
     });
     for (const [key, button] of buttons) {

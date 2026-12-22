@@ -1,4 +1,5 @@
 import { chatMarkup, connectChat } from "../shared/chat";
+import { strongestMark, type Mark } from "../shared/marks";
 import { connectSocket, forgetMember, getMember, rememberMember, type Membership } from "../shared/roomSocket";
 
 type PlayerState = {
@@ -12,7 +13,7 @@ type PlayerState = {
 
 type BoardCell = {
   letter: string;
-  status: string;
+  status: Mark | "empty";
 };
 
 type BoardRow = {
@@ -539,10 +540,10 @@ async function animateRevealRow(snapshot: RoomSnapshot, rowIndex: number) {
 
 function updateKeyboardForCell(cell: BoardCell) {
   const keyboardElement = findKeyboardElement(cell.letter);
-  if (!keyboardElement) {
+  if (!keyboardElement || cell.status === "empty") {
     return;
   }
-  keyboardElement.dataset.mark = cell.status;
+  keyboardElement.dataset.mark = strongestMark(keyboardElement.dataset.mark, cell.status);
 }
 
 function wait(ms: number) {

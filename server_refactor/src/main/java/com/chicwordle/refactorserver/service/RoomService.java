@@ -458,14 +458,14 @@ public class RoomService {
         }
 
         String solution = room.getSolutionWord();
-        List<BoardCell> evaluatedRow = evaluateGuess(currentRow, solution);
+        BoardRow evaluatedRow = BoardRow.evaluate(guess, solution);
         List<BoardRow> rows = mutableRows(board.rows());
-        rows.set(rowIndex, new BoardRow(List.copyOf(evaluatedRow)));
+        rows.set(rowIndex, evaluatedRow);
         boolean solved = guess.equals(solution);
-        int earnedPoints = calculateEarnedPoints(board, evaluatedRow, solved);
+        int earnedPoints = calculateEarnedPoints(board, evaluatedRow.cells(), solved);
         List<PlayerState> updatedPlayers = awardPoints(room.getPlayers(), userId, earnedPoints);
 
-        Map<String, String> updatedKeyboard = updateKeyboard(board.keyboard(), evaluatedRow);
+        Map<String, String> updatedKeyboard = updateKeyboard(board.keyboard(), evaluatedRow.cells());
         boolean failed = !solved && rowIndex == room.getMaxRows() - 1;
         int nextRowIndex = solved || failed ? rowIndex : Math.min(rowIndex + 1, room.getMaxRows() - 1);
         int nextTurnOrder = solved || failed
@@ -544,23 +544,6 @@ public class RoomService {
         List<BoardRow> rows = new ArrayList<>();
         rows.addAll(sourceRows);
         return rows;
-    }
-
-    private List<BoardCell> evaluateGuess(List<BoardCell> row, String solution) {
-        List<BoardCell> evaluated = new ArrayList<>();
-        for (int index = 0; index < row.size(); index++) {
-            String letter = row.get(index).letter();
-            String status;
-            if (solution.charAt(index) == letter.charAt(0)) {
-                status = "correct";
-            } else if (solution.contains(letter)) {
-                status = "present";
-            } else {
-                status = "miss";
-            }
-            evaluated.add(new BoardCell(letter, status));
-        }
-        return evaluated;
     }
 
     private Map<String, String> updateKeyboard(Map<String, String> currentKeyboard, List<BoardCell> row) {
