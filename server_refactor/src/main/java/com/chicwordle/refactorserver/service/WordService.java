@@ -1,17 +1,22 @@
 package com.chicwordle.refactorserver.service;
 
-import java.nio.file.Path;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.LocalDate;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -69,43 +74,61 @@ public class WordService {
         }
     }
 
-    public String getRandomRoomWord() {
-        String sql = "SELECT word FROM words ORDER BY RANDOM() LIMIT 1;";
+    private record RoomWords(List<String> choices, Set<String> valid) {}
+    private RoomWords roomWords;
 
+    // The word list is static during play. Avoid scanning the entire SQLite table on each
+    // timed submission, and give each distinct answer the same chance of being selected.
+    private synchronized RoomWords roomWords() {
+        if (roomWords != null) {
+            return roomWords;
+        }
+        Set<String> words = new HashSet<>();
         try (
             Connection connection = DriverManager.getConnection(sqliteUrl);
-            PreparedStatement statement = connection.prepareStatement(sql);
-            var resultSet = statement.executeQuery()
+            PreparedStatement statement = connection.prepareStatement("SELECT DISTINCT word FROM words");
+            var rows = statement.executeQuery()
         ) {
-            if (!resultSet.next()) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No words available");
+            while (rows.next()) {
+                String word = rows.getString("word");
+                if (word != null && word.matches("[a-zA-Z]{5}")) {
+                    words.add(word.toUpperCase(Locale.ROOT));
+                }
             }
-            return resultSet.getString("word");
         } catch (SQLException exception) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Unable to load room word", exception);
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Unable to load room words", exception);
         }
+        if (words.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No words available");
+        }
+        roomWords = new RoomWords(List.copyOf(words), Set.copyOf(words));
+        return roomWords;
+    }
+
+    public String getRandomRoomWord() {
+        List<String> choices = roomWords().choices();
+        return choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
+    }
+
+    public String getNextRoomWord(String previous) {
+        List<String> choices = roomWords().choices();
+        if (choices.size() == 1 || !roomWords().valid().contains(previous)) {
+            return getRandomRoomWord();
+        }
+        // Draw from all but the last slot, substituting it for the previous answer.
+        String candidate = choices.get(ThreadLocalRandom.current().nextInt(choices.size() - 1));
+        return candidate.equals(previous) ? choices.get(choices.size() - 1) : candidate;
     }
 
     public boolean isValidGuess(String guess) {
-        String sql = "SELECT COUNT(*) AS count FROM words WHERE LOWER(word) = LOWER(?)";
-
-        try (
-            Connection connection = DriverManager.getConnection(sqliteUrl);
-            PreparedStatement statement = connection.prepareStatement(sql)
-        ) {
-            statement.setString(1, guess);
-            try (var resultSet = statement.executeQuery()) {
-                return resultSet.next() && resultSet.getInt("count") > 0;
-            }
-        } catch (SQLException exception) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Unable to validate guess", exception);
-        }
+        return roomWords().valid().contains(guess.toUpperCase(Locale.ROOT));
     }
 
     public List<String> getDefinition(String word) {
         try {
             HttpClient client = HttpClient.newHttpClient();
             HttpRequest request = HttpRequest.newBuilder()
+                .timeout(Duration.ofSeconds(4))
                 .uri(URI.create(DICTIONARY_API + word.toLowerCase() + DICTIONARY_API_KEY))
                 .build();
 

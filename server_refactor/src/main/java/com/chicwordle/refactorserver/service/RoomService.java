@@ -17,6 +17,7 @@ import com.chicwordle.refactorserver.domain.BoardState;
 import com.chicwordle.refactorserver.domain.CreateRoomRequest;
 import com.chicwordle.refactorserver.domain.GameEventResponse;
 import com.chicwordle.refactorserver.domain.JoinRoomRequest;
+import com.chicwordle.refactorserver.domain.JoinedRoom;
 import com.chicwordle.refactorserver.domain.PlayerRemovalResult;
 import com.chicwordle.refactorserver.domain.PlayerState;
 import com.chicwordle.refactorserver.domain.ResetVoteRequest;
@@ -48,14 +49,14 @@ public class RoomService {
         return toSnapshot(room);
     }
 
-    public RoomSnapshot createRoom(CreateRoomRequest request) {
+    public JoinedRoom<RoomSnapshot> createRoom(CreateRoomRequest request) {
         String roomName = sanitizeRoomName(request.roomName());
         String normalizedRoomName = normalizeRoomName(roomName);
         String roomId = UUID.randomUUID().toString();
         String hostUsername = sanitizeUsername(request.hostUsername());
 
         List<PlayerState> players = List.of(
-            new PlayerState(newPlayerId(), hostUsername, true, 0, 0, 0)
+            new PlayerState(newPlayerId(), hostUsername, false, 0, 0, 0)
         );
 
         RoomState createdRoom = new RoomState(
@@ -74,11 +75,20 @@ public class RoomService {
         if (!roomStore.registerName(roomId, roomName, normalizedRoomName)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "That room already exists, try another name");
         }
-        roomStore.save(createdRoom);
-        return toSnapshot(createdRoom);
+        var entry = roomStore.create(roomId, createdRoom);
+        return entry.admit(players.get(0).playerId(), toSnapshot(createdRoom));
     }
 
-    public RoomSnapshot joinRoom(String roomId, JoinRoomRequest request) {
+    public JoinedRoom<RoomSnapshot> joinRoom(String roomId, JoinRoomRequest request) {
+        var entry = roomStore.require(roomId);
+        synchronized (entry) {
+            RoomSnapshot snapshot = addPlayer(roomId, request);
+            String playerId = snapshot.players().get(snapshot.players().size() - 1).playerId();
+            return entry.admit(playerId, snapshot);
+        }
+    }
+
+    private RoomSnapshot addPlayer(String roomId, JoinRoomRequest request) {
         RoomState room = requireRoom(roomId);
         String username = sanitizeUsername(request.username());
 
@@ -93,7 +103,7 @@ public class RoomService {
         }
 
         List<PlayerState> updatedPlayers = new ArrayList<>(room.getPlayers());
-        updatedPlayers.add(new PlayerState(newPlayerId(), username, true, updatedPlayers.size(), 0, 0));
+        updatedPlayers.add(new PlayerState(newPlayerId(), username, false, updatedPlayers.size(), 0, 0));
 
         RoomState updatedRoom = new RoomState(
             room.getRoomId(),
@@ -102,7 +112,7 @@ public class RoomService {
             List.copyOf(updatedPlayers),
             room.getBoard(),
             room.getCurrentTurnOrder(),
-            updatedPlayers.size() > 1 ? "IN_PROGRESS" : room.getStatus(),
+            isTerminal(room.getStatus()) ? room.getStatus() : "IN_PROGRESS",
             room.getSolutionWord(),
             room.getWordDefinition(),
             List.of()
@@ -153,7 +163,42 @@ public class RoomService {
         return toSnapshot(updatedRoom);
     }
 
-    public synchronized PlayerRemovalResult removePlayer(String roomId, String userId) {
+    public void setConnected(String roomId, String userId, boolean connected) {
+        RoomState room = requireRoom(roomId);
+        List<PlayerState> players = room.getPlayers().stream()
+            .map(player -> player.playerId().equals(userId)
+                ? new PlayerState(userId, player.username(), connected, player.turnOrder(), player.gameScore(), player.totalScore())
+                : player)
+            .toList();
+        // A dropped socket is not a move. Keep even a partially typed row and the current turn.
+        roomStore.save(room.withPlayers(players, room.getCurrentTurnOrder()));
+    }
+
+    public RoomSnapshot takeTurn(String roomId, String userId) {
+        RoomState room = requireRoom(roomId);
+        PlayerState current = room.getPlayers().get(room.getCurrentTurnOrder());
+        PlayerState player = room.getPlayers().stream()
+            .filter(candidate -> candidate.connected() && candidate.playerId().equals(userId))
+            .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Player is offline"));
+        if (isTerminal(room.getStatus()) || current.connected()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Turn is no longer available");
+        }
+        RoomState updatedRoom = room.withPlayers(room.getPlayers(), player.turnOrder());
+        roomStore.save(updatedRoom);
+        return toSnapshot(updatedRoom);
+    }
+
+    private int nextConnectedTurn(List<PlayerState> players, int current) {
+        for (int offset = 1; offset <= players.size(); offset++) {
+            int next = (current + offset) % players.size();
+            if (players.get(next).connected()) {
+                return next;
+            }
+        }
+        return current;
+    }
+
+    public PlayerRemovalResult removePlayer(String roomId, String userId) {
         RoomState room = roomStore.find(roomId);
         if (room == null) {
             return new PlayerRemovalResult(null, null, true);
@@ -169,6 +214,7 @@ public class RoomService {
             return new PlayerRemovalResult(toSnapshot(room), null, false);
         }
 
+        roomStore.require(roomId).revoke(sanitizedUserId);
         List<PlayerState> remainingPlayers = room.getPlayers().stream()
             .filter(player -> !player.playerId().equals(sanitizedUserId))
             .toList();
@@ -210,7 +256,7 @@ public class RoomService {
             List.copyOf(reindexedPlayers),
             room.getBoard(),
             nextTurnOrder,
-            reindexedPlayers.size() > 1 ? room.getStatus() : "WAITING_FOR_PLAYERS",
+            isTerminal(room.getStatus()) || reindexedPlayers.size() > 1 ? room.getStatus() : "WAITING_FOR_PLAYERS",
             room.getSolutionWord(),
             room.getWordDefinition(),
             List.of()
@@ -221,12 +267,18 @@ public class RoomService {
     }
 
     public RoomSnapshot advanceTurn(String roomId) {
+        synchronized (roomStore.require(roomId)) {
+            return advanceCurrentRow(roomId);
+        }
+    }
+
+    private RoomSnapshot advanceCurrentRow(String roomId) {
         RoomState room = requireRoom(roomId);
         if (room.getPlayers().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot advance turn without players");
         }
 
-        int nextTurnOrder = (room.getCurrentTurnOrder() + 1) % room.getPlayers().size();
+        int nextTurnOrder = nextConnectedTurn(room.getPlayers(), room.getCurrentTurnOrder());
         BoardState board = room.getBoard();
         BoardState updatedBoard = new BoardState(
             Math.min(board.activeRowIndex() + 1, room.getMaxRows() - 1),
@@ -276,7 +328,6 @@ public class RoomService {
             currentTurn,
             room.getBoard(),
             isTerminal(room.getStatus()) ? room.getSolutionWord() : null,
-            room.getSolutionWord(),
             room.getWordDefinition(),
             room.getResetConfirmedPlayerIds()
         );
@@ -300,6 +351,9 @@ public class RoomService {
     private String sanitizeUsername(String username) {
         if (username == null || username.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Username is required");
+        }
+        if (username.trim().length() > 15) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Username must be 15 characters or fewer");
         }
         return username.trim();
     }
@@ -416,7 +470,7 @@ public class RoomService {
         int nextRowIndex = solved || failed ? rowIndex : Math.min(rowIndex + 1, room.getMaxRows() - 1);
         int nextTurnOrder = solved || failed
             ? room.getCurrentTurnOrder()
-            : room.getPlayers().isEmpty() ? 0 : (room.getCurrentTurnOrder() + 1) % room.getPlayers().size();
+            : nextConnectedTurn(room.getPlayers(), room.getCurrentTurnOrder());
         String nextStatus = solved ? "COMPLETED" : failed ? "FAILED" : room.getStatus();
         List<String> definition = (solved || failed) ? wordService.getDefinition(solution) : room.getWordDefinition();
 
@@ -574,9 +628,18 @@ public class RoomService {
     }
 
     public RoomSnapshot recordResetVote(String roomId, ResetVoteRequest request) {
+        synchronized (roomStore.require(roomId)) {
+            return applyResetVote(roomId, request);
+        }
+    }
+
+    private RoomSnapshot applyResetVote(String roomId, ResetVoteRequest request) {
         RoomState room = requireRoom(roomId);
 
         String userId = sanitizeUserId(request.userId());
+        if (room.getPlayers().stream().noneMatch(player -> player.connected() && player.playerId().equals(userId))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only connected players can vote");
+        }
         List<String> votes = new ArrayList<>(room.getResetConfirmedPlayerIds());
         if (request.confirmed()) {
             if (!votes.contains(userId)) {
@@ -586,8 +649,9 @@ public class RoomService {
             votes.remove(userId);
         }
 
-        boolean allConfirmed = !room.getPlayers().isEmpty()
-            && room.getPlayers().stream().allMatch(player -> votes.contains(player.playerId()));
+        List<PlayerState> online = room.getPlayers().stream().filter(PlayerState::connected).toList();
+        boolean allConfirmed = !online.isEmpty()
+            && online.stream().allMatch(player -> votes.contains(player.playerId()));
 
         RoomState nextRoom = allConfirmed ? buildResetRoom(room) : new RoomState(
             room.getRoomId(),
@@ -624,7 +688,7 @@ public class RoomService {
             room.getMaxRows(),
             resetPlayers,
             buildEmptyBoardState(room.getWordLength(), room.getMaxRows()),
-            0,
+            nextConnectedTurn(resetPlayers, resetPlayers.size() - 1),
             "IN_PROGRESS",
             wordService.getRandomRoomWord().toUpperCase(),
             List.of(),

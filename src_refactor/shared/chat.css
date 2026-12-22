@@ -1,0 +1,52 @@
+#chatBar {
+  position: absolute;
+  top: .5rem;
+  right: .5rem;
+  z-index: 40;
+  border-radius: 1rem;
+  background: white;
+  color: #251821;
+  box-shadow: 0 3px 18px #45233b1a;
+  font-size: 1rem;
+}
+#chatBar .chat-toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 44px;
+  padding: .55rem 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+#arrowBar {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+#chatBar .chat-toggle:focus-within { outline: 2px solid #b23470; border-radius: 1rem; }
+#chatBar .chat-arrow { margin-left: auto; }
+#arrowBar:checked ~ .chat-arrow { transform: rotate(180deg); }
+#chatPanel { width: min(21rem, 100vw - 1rem); padding: 0 .85rem .85rem; }
+#textMessages {
+  display: flex;
+  flex-direction: column;
+  gap: .55rem;
+  height: min(19rem, 45dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-bottom: .75rem;
+}
+#textMessages > div { max-width: 90%; border-radius: .85rem; padding: .45rem .75rem; overflow-wrap: anywhere; }
+#textMessages .mine { align-self: flex-start; background: #fbcfe8; }
+#textMessages .theirs { align-self: flex-end; background: #bbf7d0; }
+#textMessages .notice { align-self: center; font-size: .82rem; color: #73586b; }
+#chatForm { display: flex; gap: .4rem; }
+#textMessageInput, #sendTextBtn { min-height: 44px; padding: .5rem .7rem; border-radius: .65rem; }
+#textMessageInput { flex: 1; min-width: 0; border: 1px solid #d7c5d0; font-size: 16px; }
+#sendTextBtn { background: #231421; color: white; font-weight: 700; cursor: pointer; }
+#sendTextBtn:disabled { opacity: .55; }
+#chatConnection { font-size: .8rem; }

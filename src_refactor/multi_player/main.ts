@@ -1,3 +1,6 @@
+import { chatMarkup, connectChat } from "../shared/chat";
+import { connectSocket, forgetMember, getMember, rememberMember, type Membership } from "../shared/roomSocket";
+
 type PlayerState = {
   playerId: string;
   username: string;
@@ -30,16 +33,8 @@ type RoomSnapshot = {
     keyboard: Record<string, string>;
   };
   revealedWord: string | null;
-  debugWord: string;
   wordDefinition: string[];
   resetConfirmedPlayerIds: string[];
-};
-
-type ChatEnvelope = {
-  type: "chat" | "join" | "leave";
-  username: string;
-  userId: string;
-  message: string;
 };
 
 type GameEventResponse = {
@@ -50,31 +45,27 @@ type GameEventResponse = {
   pointsAwarded: number;
 };
 
-type GameEventPayload = {
-  type: "append" | "backspace" | "submit" | "resetVote" | "sync" | "renameUser";
-  userId: string;
-  letter: string;
-  confirmed?: boolean;
-  username?: string;
-};
+type GameEventPayload =
+  | { type: "append"; letter: string }
+  | { type: "backspace" | "submit" | "takeTurn" }
+  | { type: "resetVote"; confirmed: boolean }
+  | { type: "renameUser"; username: string };
 
 declare const confetti: ((options: Record<string, unknown>) => void) | undefined;
 
 const REFRACTOR_API_URL = "";
-const REFRACTOR_WS_HOST = window.location.host;
 const app = document.getElementById("app");
 const DEFAULT_KEYBOARD_CLASS = "kbd kbd-xl text-base sm:text-xl text-pink-200 bg-black h-20";
 const DEFAULT_ENTER_CLASS = "kbd kbd-xl text-base sm:text-xl text-pink-200 bg-black h-20";
 const DEFAULT_BACKSPACE_CLASS = "kbd kbd-xl text-base sm:text-xl text-pink-200 bg-black font-bold w-16 sm:w-[73px] h-20";
 const USERNAME_MAX_LENGTH = 15;
 
-let chatSocket: WebSocket | null = null;
-let gameSocket: WebSocket | null = null;
+let chatSocket: ReturnType<typeof connectChat> | null = null;
+let gameSocket: ReturnType<typeof connectSocket> | null = null;
+let gameplayReady = false;
 let keyboardEffectsBound = false;
-let chatSendBound = false;
 let gameplayInputBound = false;
 let latestSnapshot: RoomSnapshot | null = null;
-let currentRenderedRoomId: string | null = null;
 let revealAnimationChain = Promise.resolve();
 let roomActionsBound = false;
 let lastTerminalSignature: string | null = null;
@@ -125,12 +116,11 @@ function getRoomId() {
 function ensureLocalPlayer() {
   const stored = localStorage.getItem("refactor-chat-user");
   if (stored) {
-    return JSON.parse(stored) as { username: string; userId: string };
+    return JSON.parse(stored) as { username: string };
   }
 
   const user = {
     username: `Player${Math.floor(Math.random() * 900 + 100)}`,
-    userId: crypto.randomUUID(),
   };
   localStorage.setItem("refactor-chat-user", JSON.stringify(user));
   return user;
@@ -142,29 +132,13 @@ function setLocalPlayerUsername(username: string) {
     throw new Error("Username is required");
   }
 
-  const currentUser = ensureLocalPlayer();
-  const updatedUser = {
-    username: trimmedUsername,
-    userId: currentUser.userId,
-  };
+  const updatedUser = { username: trimmedUsername };
   localStorage.setItem("refactor-chat-user", JSON.stringify(updatedUser));
   return updatedUser;
 }
 
-function setRoomMembership(roomId: string, playerId: string) {
-  const existing = localStorage.getItem("refactor-room-memberships");
-  const memberships = existing ? JSON.parse(existing) as Record<string, string> : {};
-  memberships[roomId] = playerId;
-  localStorage.setItem("refactor-room-memberships", JSON.stringify(memberships));
-}
-
 function getRoomMembership(roomId: string) {
-  const existing = localStorage.getItem("refactor-room-memberships");
-  if (!existing) {
-    return null;
-  }
-  const memberships = JSON.parse(existing) as Record<string, string>;
-  return memberships[roomId] ?? null;
+  return getMember("coop", roomId)?.playerId;
 }
 
 function roomChooserMarkup(defaultRoomName: string, invited = false) {
@@ -189,7 +163,7 @@ function roomChooserMarkup(defaultRoomName: string, invited = false) {
             <input
               id="username-input"
               class="input input-bordered input-xs sm:input-sm md:input-md lg:input-lg xl:input-xl bg-white text-black"
-              value="${currentUser.username}"
+              value="${escapeHtml(currentUser.username)}"
               placeholder="Username"
               maxlength="${USERNAME_MAX_LENGTH}"
               type="text" />
@@ -211,6 +185,7 @@ function roomChooserMarkup(defaultRoomName: string, invited = false) {
         </div>
         <div class="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
           <a href="../multi_player_refactor/" class="btn bg-black text-pink-300 w-36 mx-auto">Reset</a>
+          <a href="../versus_refactor/" class="btn bg-white text-black border border-black w-36 mx-auto">Versus Mode</a>
         </div>
       </div>
     </div>
@@ -241,32 +216,8 @@ function gameMarkup() {
       <h1 class="text-2xl sm:text-4xl font-bold text-center text-black italic mx-auto hidden sm:flex">WORDLE</h1>
     </div>
 
-    <div id="chatBar" class="collapse bg-white absolute right-2 top-2 w-24 sm:w-80 text-pink-300 z-50">
-      <input id="arrowBar" type="checkbox" />
-      <div class="collapse-title text-xl font-medium">
-        <div class="flex flex-row justify-start lg:justify-between">
-          <div class="flex items-center gap-2">
-            <span>Chat</span>
-            <span
-              id="unreadChatIndicator"
-              class="unread-chat-indicator hidden"
-              role="status"
-              aria-label="Unread chat message"
-              title="Unread chat message"
-            ></span>
-          </div>
-          <div id="arrowDown" class="text-xl font-bold">&#9660;</div>
-          <div id="arrowUp" class="text-xl font-bold hidden">&#9650;</div>
-        </div>
-      </div>
-      <div class="collapse-content">
-        <div id="textMessages" class="flex w-full pb-2 h-80 flex-col overflow-y-scroll flex-grow-0"></div>
-        <div class="flex flex-row justify-end mt-auto gap-2">
-          <input id="textMessageInput" type="text" placeholder="message..." class="input input-bordered w-[220px] bg-transparent" />
-          <div id="sendTextBtn" class="btn w-16 bg-white text-pink-300 border-none hover:btn-pink hover:text-white">Send</div>
-        </div>
-      </div>
-    </div>
+    ${chatMarkup}
+    <div id="gameConnection" role="status" class="bg-white text-black text-center"></div>
 
     <div class="flex flex-col items-center justify-center py-4 gap-2 sm:w-3/4 lg:w-1/2  2xl:w-1/3 mx-auto">
       <span class="text-black italic font-bold">Players:</span>
@@ -349,7 +300,10 @@ function gameMarkup() {
 
 function renderLanding(defaultRoomName = getRecentRoomName() ?? "", invited = false) {
   if (!app) return;
-  currentRenderedRoomId = null;
+  chatSocket?.stop();
+  gameSocket?.stop();
+  chatSocket = gameSocket = null;
+  lastTerminalSignature = null;
   latestSnapshot = null;
   app.className = "bg-transparent w-full min-h-screen sm:w-3/4 mx-auto p-0 sm:p-1 pb-10";
   app.innerHTML = roomChooserMarkup(defaultRoomName, invited);
@@ -360,10 +314,8 @@ function renderGameShell() {
   if (!app) return;
   app.className = "bg-transparent w-full min-h-screen sm:w-3/4 mx-auto p-0 sm:p-1 pb-10";
   app.innerHTML = gameMarkup();
-  bindChatCollapse();
   bindKeyboardPressEffects();
   bindGameplayInput();
-  bindChatSend();
   bindRoomActions();
 }
 
@@ -373,7 +325,7 @@ function renderError(message: string) {
   app.innerHTML = `
     <div class="bg-white/80 border border-red-600 rounded-md p-6 text-center text-black">
       <h1 class="text-xl font-bold text-red-600">Refactor Multiplayer</h1>
-      <p class="mt-3">${message}</p>
+      <p class="mt-3">${escapeHtml(message)}</p>
       <div class="mt-6">
         <a href="../multi_player_refactor/" class="btn bg-black text-pink-300">Back To Refactor</a>
       </div>
@@ -477,7 +429,7 @@ function applySnapshot(snapshot: RoomSnapshot, options?: { revealRowIndex?: numb
 }
 
 async function fetchRoom(roomId: string) {
-  const response = await fetch(`${REFRACTOR_API_URL}/api/rooms/${roomId}`);
+  const response = await fetch(`${REFRACTOR_API_URL}/api/rooms/${encodeURIComponent(roomId)}`);
   if (!response.ok) {
     throw new Error(`Failed to load room snapshot (${response.status})`);
   }
@@ -493,26 +445,18 @@ async function fetchRoomByName(roomName: string) {
   return normalizeSnapshot((await response.json()) as RoomSnapshot);
 }
 
-async function postJson(url: string, payload?: unknown) {
+async function enterRoom(url: string, payload: unknown) {
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: payload ? JSON.stringify(payload) : undefined,
+    body: JSON.stringify(payload),
   });
-
   if (!response.ok) {
-    const text = await response.text();
-    throw new Error(text || `Request failed (${response.status})`);
+    throw new Error((await response.text()) || `Request failed (${response.status})`);
   }
-
-  return normalizeSnapshot((await response.json()) as RoomSnapshot);
-}
-
-function captureMembership(roomId: string, username: string, snapshot: RoomSnapshot) {
-  const player = snapshot.players.find((candidate) => candidate.username === username);
-  if (player) {
-    setRoomMembership(roomId, player.playerId);
-  }
+  const joined = await response.json() as RoomSnapshot & Membership;
+  rememberMember("coop", joined.roomId, joined);
+  openRoom(joined.roomId, joined, true);
 }
 
 function bindLandingControls() {
@@ -525,14 +469,10 @@ function bindLandingControls() {
         showLandingToast("Enter a room name.");
         return;
       }
-      const snapshot = await postJson(`${REFRACTOR_API_URL}/api/rooms`, {
+      await enterRoom(`${REFRACTOR_API_URL}/api/rooms`, {
         roomName,
         hostUsername: user.username,
       });
-      captureMembership(snapshot.roomId, user.username, snapshot);
-      setRecentRoom(snapshot.roomId, snapshot.roomName);
-      window.history.replaceState({}, "", `${window.location.pathname}?room=${snapshot.roomId}`);
-      renderOrUpdateGame(snapshot);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to create room";
       if (message.toLowerCase().includes("already exists") || message.includes("(409)")) {
@@ -556,19 +496,12 @@ function bindLandingControls() {
         ? await fetchRoomByName(roomName)
         : await fetchRoom(invitedRoomId!);
       const targetRoomId = existingSnapshot.roomId;
-      const existingMembership = getRoomMembership(targetRoomId);
-      const membershipStillExists = existingMembership
-        ? existingSnapshot.players.some((player) => player.playerId === existingMembership)
-        : false;
-      const snapshot = membershipStillExists
-        ? existingSnapshot
-        : await postJson(`${REFRACTOR_API_URL}/api/rooms/${targetRoomId}/join`, {
-            username: user.username,
-          });
-      captureMembership(snapshot.roomId, user.username, snapshot);
-      setRecentRoom(snapshot.roomId, snapshot.roomName);
-      window.history.replaceState({}, "", `${window.location.pathname}?room=${snapshot.roomId}`);
-      renderOrUpdateGame(snapshot);
+      const member = getMember("coop", targetRoomId);
+      if (member && existingSnapshot.players.some(player => player.playerId === member.playerId)) {
+        openRoom(targetRoomId, member);
+      } else {
+        await enterRoom(`/api/rooms/${targetRoomId}/join`, { username: user.username });
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unable to open room";
       if (message.includes("(404)")) {
@@ -596,81 +529,46 @@ function showLandingToast(message: string) {
 
   const toast = document.createElement("div");
   toast.className = "alert border border-red-500 bg-white text-red-500 shadow-lg";
-  toast.innerHTML = `<span class="font-bold">${message}</span>`;
+  toast.textContent = message;
   toastContainer.appendChild(toast);
   window.setTimeout(() => {
     toast.remove();
   }, 4000);
 }
 
-function renderOrUpdateGame(snapshot: RoomSnapshot) {
-  const roomChanged = currentRenderedRoomId !== snapshot.roomId;
-  if (roomChanged) {
-    renderGameShell();
-    currentRenderedRoomId = snapshot.roomId;
-    connectChat(snapshot.roomId);
-    connectGameplay(snapshot.roomId);
-    latestSnapshot = null;
-  }
-  const revealRowIndex = findRevealRowIndex(latestSnapshot, snapshot);
-  applySnapshot(snapshot, { revealRowIndex });
-  console.log("Multiplayer room word:", snapshot.debugWord);
-}
-
-function connectChat(roomId: string) {
-  if (chatSocket && chatSocket.readyState === WebSocket.OPEN) {
-    const currentUrl = new URL(chatSocket.url);
-    if (currentUrl.searchParams.get("room") === roomId) {
-      return;
-    }
-    chatSocket.close();
-  }
-
-  const user = ensureLocalPlayer();
-  const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-  chatSocket = new WebSocket(`${protocol}://${REFRACTOR_WS_HOST}/ws/chat?room=${roomId}`);
-
-  chatSocket.addEventListener("open", () => {
-    chatSocket?.send(JSON.stringify({
-      type: "join",
-      username: user.username,
-      userId: user.userId,
-      message: `${user.username} joined the room`,
-    } satisfies ChatEnvelope));
-  });
-
-  chatSocket.addEventListener("message", (event) => {
-    const envelope = JSON.parse(event.data) as ChatEnvelope;
-    appendChatMessage(envelope);
-    maybeShowJoinToast(envelope);
-  });
-}
-
-function connectGameplay(roomId: string) {
-  if (gameSocket && gameSocket.readyState === WebSocket.OPEN) {
-    const currentUrl = new URL(gameSocket.url);
-    if (currentUrl.searchParams.get("room") === roomId) {
-      return;
-    }
-    gameSocket.close();
-  }
-
-  const membership = getRoomMembership(roomId);
-  if (!membership) {
-    return;
-  }
-  const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-  gameSocket = new WebSocket(`${protocol}://${REFRACTOR_WS_HOST}/ws/game?room=${roomId}&userId=${encodeURIComponent(membership)}`);
-  gameSocket.addEventListener("message", (event) => {
-    const payload = JSON.parse(event.data) as GameEventResponse;
-    payload.snapshot = normalizeSnapshot(payload.snapshot);
-    renderOrUpdateGame(payload.snapshot);
-    if (payload.type === "invalidGuess") {
-      window.setTimeout(() => wiggleCurrentRow(payload.snapshot), 0);
-    }
-    if (payload.pointsAwarded > 0 && payload.scoringUsername) {
-      showPointsToast(payload.scoringUsername, payload.pointsAwarded);
-    }
+function openRoom(roomId: string, member: Membership, announce = false) {
+  window.history.replaceState({}, "", `${location.pathname}?room=${encodeURIComponent(roomId)}`);
+  renderGameShell();
+  chatSocket = connectChat("/ws/chat", roomId, member, announce);
+  gameSocket = connectSocket<GameEventResponse | { type: "error"; message: string }>({
+    path: "/ws/game", roomId, member,
+    onStatus(ready) {
+      gameplayReady = ready;
+      document.getElementById("gameConnection")!.textContent = ready ? "" : "Connecting to room…";
+    },
+    onEnd(reason) {
+      forgetMember("coop", roomId);
+      history.replaceState({}, "", location.pathname);
+      renderLanding();
+      if (reason === "expired") showLandingToast("This room or membership is no longer available.");
+    },
+    onMessage(payload) {
+      if (payload.type === "error") {
+        showLandingToast(payload.message);
+        return;
+      }
+      const snapshot = normalizeSnapshot(payload.snapshot);
+      if (!latestSnapshot) setRecentRoom(roomId, snapshot.roomName);
+      const me = snapshot.players.find(player => player.playerId === member.playerId);
+      const previousName = latestSnapshot?.players.find(player => player.playerId === member.playerId)?.username;
+      if (me && me.username !== previousName) setLocalPlayerUsername(me.username);
+      const revealRowIndex = findRevealRowIndex(latestSnapshot, snapshot);
+      applySnapshot(snapshot, { revealRowIndex });
+      if (payload.type === "invalidGuess") wiggleCurrentRow(snapshot);
+      if (payload.pointsAwarded > 0 && payload.scoringUsername) {
+        showPointsToast(payload.scoringUsername, payload.pointsAwarded);
+      }
+    },
   });
 }
 
@@ -705,6 +603,7 @@ async function animateRevealRow(snapshot: RoomSnapshot, rowIndex: number) {
 
     element.classList.add("box");
     await wait(500);
+    if (latestSnapshot?.board.rows[rowIndex]?.cells[colIndex]?.status !== cell.status) return;
     element.className = getCellClasses(cell.status);
     element.innerHTML = cell.letter || "";
     element.classList.remove("box");
@@ -785,7 +684,7 @@ function bindKeyboardPressEffects() {
 
   document.addEventListener("keydown", (event) => {
     const target = event.target as HTMLElement | null;
-    if (target?.id === "textMessageInput" || target?.id === "username-input" || target?.id === "room-id-input") {
+    if (event.ctrlKey || event.altKey || event.metaKey || target?.closest("input, textarea, #chatBar, [contenteditable]")) {
       return;
     }
     if (!isLocalUsersTurn()) {
@@ -800,7 +699,7 @@ function bindKeyboardPressEffects() {
 
   document.addEventListener("keyup", (event) => {
     const target = event.target as HTMLElement | null;
-    if (target?.id === "textMessageInput" || target?.id === "username-input" || target?.id === "room-id-input") {
+    if (event.ctrlKey || event.altKey || event.metaKey || target?.closest("input, textarea, #chatBar, [contenteditable]")) {
       return;
     }
     if (!isLocalUsersTurn()) {
@@ -823,7 +722,7 @@ function bindGameplayInput() {
 
   document.addEventListener("keydown", (event) => {
     const target = event.target as HTMLElement | null;
-    if (target?.id === "textMessageInput" || target?.id === "username-input" || target?.id === "room-id-input") {
+    if (event.ctrlKey || event.altKey || event.metaKey || target?.closest("input, textarea, #chatBar, [contenteditable]")) {
       return;
     }
 
@@ -852,29 +751,12 @@ function bindGameplayInput() {
 }
 
 function sendGameplayEvent(normalized: string) {
-  if (!gameSocket || gameSocket.readyState !== WebSocket.OPEN || !latestSnapshot) {
-    return;
-  }
-
-  const roomId = latestSnapshot.roomId;
-  const localMembership = getRoomMembership(roomId);
-  if (!localMembership || latestSnapshot.currentTurn?.playerId !== localMembership) {
-    return;
-  }
-
-  if (normalized === "ENTER") {
-    clearPressedKeyboardHighlights();
-    gameSocket.send(JSON.stringify({ type: "submit", userId: localMembership, letter: "" } satisfies GameEventPayload));
-    return;
-  }
-
-  if (normalized === "BACKSPACE") {
-    clearPressedKeyboardHighlights();
-    gameSocket.send(JSON.stringify({ type: "backspace", userId: localMembership, letter: "" } satisfies GameEventPayload));
-    return;
-  }
-
-  gameSocket.send(JSON.stringify({ type: "append", userId: localMembership, letter: normalized } satisfies GameEventPayload));
+  if (!gameplayReady || !isLocalUsersTurn()) return;
+  const action: GameEventPayload = normalized === "ENTER" ? { type: "submit" }
+    : normalized === "BACKSPACE" ? { type: "backspace" }
+    : { type: "append", letter: normalized };
+  clearPressedKeyboardHighlights();
+  gameSocket?.send(action);
 }
 
 function normalizeKeyboardInput(keyValue: string) {
@@ -899,28 +781,6 @@ function clearPressedKeyboardHighlights() {
   document.querySelectorAll<HTMLElement>(".kbd").forEach((element) => {
     element.classList.remove("bg-pink-200");
   });
-}
-
-function bindChatSend() {
-  if (chatSendBound) {
-    return;
-  }
-
-  document.addEventListener("click", (event) => {
-    const target = event.target as HTMLElement | null;
-    if (target?.id === "sendTextBtn") {
-      sendChatMessage();
-    }
-  });
-
-  document.addEventListener("keydown", (event) => {
-    const target = event.target as HTMLElement | null;
-    if (target?.id === "textMessageInput" && event.key === "Enter") {
-      sendChatMessage();
-    }
-  });
-
-  chatSendBound = true;
 }
 
 function bindRoomActions() {
@@ -948,136 +808,35 @@ function bindRoomActions() {
           target.textContent = previousText ?? "Copy Room Link";
         }, 1200);
       } catch {
-        renderError("Unable to copy room link");
+        window.prompt("Copy this room link", link);
       }
       return;
     }
 
-    if (target.id === "update-username-btn") {
-      try {
-        if (!latestSnapshot || !gameSocket || gameSocket.readyState !== WebSocket.OPEN) {
-          return;
-        }
-        const membership = getRoomMembership(latestSnapshot.roomId);
-        if (!membership) {
-          return;
-        }
-        const currentUser = ensureLocalPlayer();
-        const nextUsername = window.prompt("Update your username", currentUser.username);
-        if (nextUsername == null) {
-          return;
-        }
-        const updatedUser = setLocalPlayerUsername(nextUsername);
-        gameSocket.send(JSON.stringify({
-          type: "renameUser",
-          userId: membership,
-          letter: "",
-          username: updatedUser.username,
-        } satisfies GameEventPayload));
-      } catch (error) {
-        renderError(error instanceof Error ? error.message : "Unable to update username");
-      }
+    if (target.id === "leave-room-btn") {
+      gameSocket?.leave();
       return;
     }
 
-    if (target.id === "inline-reset-vote-checkbox" || target.id === "modal-reset-vote-checkbox") {
-      const checkbox = target as HTMLInputElement;
-      try {
-        if (!latestSnapshot || !gameSocket || gameSocket.readyState !== WebSocket.OPEN) {
-          return;
-        }
-        const membership = getRoomMembership(latestSnapshot.roomId);
-        if (!membership) {
-          return;
-        }
-        gameSocket.send(JSON.stringify({
-          type: "resetVote",
-          userId: membership,
-          letter: "",
-          confirmed: checkbox.checked,
-        } satisfies GameEventPayload));
-      } catch (error) {
-        renderError(error instanceof Error ? error.message : "Unable to update reset vote");
-      }
+    if (!latestSnapshot || !gameSocket || !gameplayReady) return;
+    let action: GameEventPayload;
+    if (target.id === "take-turn-btn") {
+      action = { type: "takeTurn" };
+    } else if (target.id === "update-username-btn") {
+      const myId = getRoomMembership(latestSnapshot.roomId);
+      const name = latestSnapshot.players.find(player => player.playerId === myId)?.username;
+      const username = window.prompt("Update your username", name)?.trim().slice(0, USERNAME_MAX_LENGTH);
+      if (!username) return;
+      action = { type: "renameUser", username };
+    } else if (target.id === "inline-reset-vote-checkbox" || target.id === "modal-reset-vote-checkbox") {
+      action = { type: "resetVote", confirmed: (target as HTMLInputElement).checked };
+    } else {
+      return;
     }
+    gameSocket.send(action);
   });
 
   roomActionsBound = true;
-}
-
-function sendChatMessage() {
-  const input = document.getElementById("textMessageInput") as HTMLInputElement | null;
-  const value = input?.value?.trim();
-  if (!chatSocket || chatSocket.readyState !== WebSocket.OPEN || !input || !value) {
-    return;
-  }
-
-  const user = ensureLocalPlayer();
-  chatSocket.send(JSON.stringify({
-    type: "chat",
-    username: user.username,
-    userId: user.userId,
-    message: value,
-  } satisfies ChatEnvelope));
-  input.value = "";
-}
-
-function appendChatMessage(envelope: ChatEnvelope) {
-  const textMessages = document.getElementById("textMessages");
-  if (!textMessages) {
-    return;
-  }
-
-  const user = ensureLocalPlayer();
-  const isLocalUser = envelope.userId === user.userId;
-  const chatIsOpen = (document.getElementById("arrowBar") as HTMLInputElement | null)?.checked ?? false;
-  if (envelope.type === "chat" && !isLocalUser && !chatIsOpen) {
-    document.getElementById("unreadChatIndicator")?.classList.remove("hidden");
-  }
-  const bubbleClass = envelope.type === "join" || envelope.type === "leave"
-    ? "chat-bubble bg-white text-pink-300 border border-pink-300"
-    : isLocalUser
-      ? "chat-bubble bg-pink-300 text-white"
-      : "chat-bubble bg-green-300 text-white";
-  const alignment = envelope.type === "join" || envelope.type === "leave" ? "chat chat-center" : isLocalUser ? "chat chat-start" : "chat chat-end";
-
-  const wrapper = document.createElement("div");
-  wrapper.innerHTML = `
-    <div class="${alignment}">
-      <div class="${bubbleClass}"><span class="font-bold">${envelope.username}</span>: ${envelope.message}</div>
-    </div>
-  `;
-  textMessages.appendChild(wrapper);
-  textMessages.scrollTo(0, textMessages.scrollHeight);
-}
-
-function bindChatCollapse() {
-  document.querySelector(".collapse")?.addEventListener("click", () => {
-    document.getElementById("sendTextBtn")?.classList.toggle("fadeIn");
-  });
-
-  document.getElementById("arrowBar")?.addEventListener("change", (event) => {
-    const target = event.target as HTMLInputElement;
-    const collapseRoot = target.parentElement;
-    if (!collapseRoot) {
-      return;
-    }
-
-    if (window.innerWidth < 1024) {
-      if (collapseRoot.classList.contains("w-24")) {
-        collapseRoot.classList.replace("w-24", "w-80");
-      } else {
-        collapseRoot.classList.replace("w-80", "w-24");
-      }
-    }
-
-    document.getElementById("arrowUp")?.classList.toggle("hidden");
-    document.getElementById("arrowDown")?.classList.toggle("hidden");
-
-    if (target.checked) {
-      document.getElementById("unreadChatIndicator")?.classList.add("hidden");
-    }
-  });
 }
 
 function wiggleCurrentRow(snapshot: RoomSnapshot) {
@@ -1097,7 +856,7 @@ function renderGameStatusPanel(snapshot: RoomSnapshot) {
 
   const confirmedPlayers = snapshot.players
     .filter((player) => snapshot.resetConfirmedPlayerIds.includes(player.playerId))
-    .map((player) => player.username);
+    .map((player) => escapeHtml(player.username));
   const localMembership = getRoomMembership(snapshot.roomId);
   const hasConfirmedReset = localMembership ? snapshot.resetConfirmedPlayerIds.includes(localMembership) : false;
   const isTerminal = isTerminalStatus(snapshot.status);
@@ -1108,7 +867,7 @@ function renderGameStatusPanel(snapshot: RoomSnapshot) {
       ? "The room ran out of rows."
       : "";
   const definitions = isTerminal && snapshot.wordDefinition.length
-    ? snapshot.wordDefinition.map((definition) => `<span class="italic">${capitalizeDefinition(definition)}</span>`).join("<br>")
+    ? snapshot.wordDefinition.map((definition) => `<span class="italic">${escapeHtml(capitalizeDefinition(definition))}</span>`).join("<br>")
     : "";
   const confirmedList = confirmedPlayers.length ? confirmedPlayers.join(", ") : "No confirmations yet";
 
@@ -1134,7 +893,7 @@ function renderGameStatusPanel(snapshot: RoomSnapshot) {
       <div class="flex flex-col gap-2 sm:ml-auto sm:w-auto sm:items-end justify-center">
         <button id="copy-room-link-btn" class="btn btn-static btn-sm bg-white px-3 text-black border border-black">Copy Room Link</button>
         <button id="update-username-btn" class="btn btn-static btn-sm bg-white px-3 text-black border border-black">Update Username</button>
-        <a href="../multi_player_refactor/" class="btn btn-static btn-sm bg-black text-pink-300">Leave Room</a>
+        <button id="leave-room-btn" class="btn btn-static btn-sm bg-black text-pink-300">Leave Room</button>
       </div>
     </div>
   `;
@@ -1151,7 +910,7 @@ function isLocalUsersTurn() {
     return false;
   }
   const membership = getRoomMembership(latestSnapshot.roomId);
-  return Boolean(membership && latestSnapshot.currentTurn?.playerId === membership);
+  return Boolean(gameplayReady && !isTerminalStatus(latestSnapshot.status) && membership && latestSnapshot.currentTurn?.playerId === membership);
 }
 
 function renderPlayerQueue(snapshot: RoomSnapshot) {
@@ -1164,13 +923,15 @@ function renderPlayerQueue(snapshot: RoomSnapshot) {
   queueContainer.className = "mt-3 flex w-full flex-col gap-2";
   const previousCurrentPlayerId = lastHighlightedPlayerId;
 
-  queueContainer.innerHTML = orderedPlayers.map((player, index) => {
+  const currentIndex = orderedPlayers.findIndex(player => player.playerId === snapshot.currentTurn?.playerId);
+  const online = orderedPlayers.filter(player => player.connected);
+  const next = online.find(player => player.turnOrder > currentIndex) ?? online[0];
+  queueContainer.innerHTML = orderedPlayers.map((player) => {
     const isCurrent = snapshot.currentTurn?.playerId === player.playerId;
-    const currentIndex = orderedPlayers.findIndex((candidate) => candidate.playerId === snapshot.currentTurn?.playerId);
-    const label = index === currentIndex ? "Current" : index === (currentIndex + 1) % orderedPlayers.length ? "Next" : "";
+    const label = !player.connected ? "Away" : isCurrent ? "Current" : player === next ? "Next" : "";
     return `
       <div data-player-pill="${player.playerId}" class="flex items-center justify-between rounded-md border px-4 py-2 transition-all duration-500 ease-out overflow-hidden ${isCurrent ? "border-pink-300 bg-white shadow-sm opacity-100" : "border-black bg-white/70 opacity-70"}">
-        <span class="min-w-0 truncate font-bold text-lg p-4 ${isCurrent ? "text-pink-300" : "text-black"}">${player.username}</span>
+        <span class="min-w-0 truncate font-bold text-lg p-4 ${isCurrent ? "text-pink-300" : "text-black"}">${escapeHtml(player.username)}</span>
         <div class="ml-4 flex shrink-0 items-center gap-3">
           <span class="text-xs font-bold text-black p-4">${player.gameScore} game • ${player.totalScore} total</span>
           ${label
@@ -1180,6 +941,9 @@ function renderPlayerQueue(snapshot: RoomSnapshot) {
       </div>
     `;
   }).join("");
+  if (snapshot.currentTurn && !snapshot.currentTurn.connected && !isTerminalStatus(snapshot.status)) {
+    queueContainer.insertAdjacentHTML("beforeend", '<button id="take-turn-btn" class="btn bg-black text-pink-300">Take over this turn</button>');
+  }
 
   const currentPlayerId = snapshot.currentTurn?.playerId ?? null;
   const orderChanged = orderedPlayers.map((player) => player.playerId).join("|") !== lastPlayerOrder.join("|");
@@ -1233,7 +997,7 @@ function renderScoreList(snapshot: RoomSnapshot) {
     <div class="flex items-center justify-between rounded-md border ${index === 0 ? "border-pink-300 bg-white" : "border-black bg-white/70"}">
       <div class="flex items-center gap-3 p-3">
         <span class="text-sm font-bold p-2 ${index === 0 ? "text-pink-300" : "text-black"}">#${index + 1}</span>
-        <span class="font-bold text-black">${player.username}</span>
+        <span class="font-bold text-black">${escapeHtml(player.username)}</span>
       </div>
       <div class="p-2 text-right">
         <div class="text-sm font-bold text-black">${player.gameScore} game pts</div>
@@ -1254,7 +1018,7 @@ function renderResetVoteLists(snapshot: RoomSnapshot) {
     return `
       <label class="label cursor-default justify-start gap-4">
         <input type="checkbox" class="checkbox border-pink-300 bg-white [--chkbg:theme(colors.pink.300)] [--chkfg:black]" ${checked ? "checked" : ""} disabled />
-        <span class="label-text text-black">${player.username}</span>
+        <span class="label-text text-black">${escapeHtml(player.username)}</span>
       </label>
     `;
   }).join("");
@@ -1290,7 +1054,7 @@ function syncGameOverModal(snapshot: RoomSnapshot) {
   }
   if (modalDefinition) {
     modalDefinition.innerHTML = snapshot.wordDefinition.length
-      ? snapshot.wordDefinition.map((definition) => `<span class="italic">${capitalizeDefinition(definition)}</span>`).join(" ")
+      ? snapshot.wordDefinition.map((definition) => `<span class="italic">${escapeHtml(capitalizeDefinition(definition))}</span>`).join(" ")
       : "Definition unavailable";
   }
   if (modalCheckbox && membership) {
@@ -1303,6 +1067,7 @@ function syncGameOverModal(snapshot: RoomSnapshot) {
   const signature = `${snapshot.roomId}:${snapshot.status}:${snapshot.revealedWord ?? ""}`;
   if (isTerminalStatus(snapshot.status) && signature !== lastTerminalSignature) {
     revealAnimationChain = revealAnimationChain.then(async () => {
+      if (!modal.isConnected || lastTerminalSignature !== signature) return;
       if (snapshot.status === "COMPLETED") {
         fireOffConfetti();
       }
@@ -1322,7 +1087,7 @@ function syncGameOverModal(snapshot: RoomSnapshot) {
 }
 
 function fireOffConfetti() {
-  if (!confetti) {
+  if (typeof confetti !== "function") {
     return;
   }
 
@@ -1347,30 +1112,6 @@ function randomInRange(min: number, max: number) {
   return Math.random() * (max - min) + min;
 }
 
-function maybeShowJoinToast(envelope: ChatEnvelope) {
-  if (envelope.type !== "join" && envelope.type !== "leave") {
-    return;
-  }
-
-  const localUser = ensureLocalPlayer();
-  if (envelope.userId === localUser.userId) {
-    return;
-  }
-
-  const toastContainer = document.getElementById("toastContainer");
-  if (!toastContainer) {
-    return;
-  }
-
-  const toast = document.createElement("div");
-  toast.className = "alert bg-white border border-pink-300 text-pink-300 shadow-lg";
-  toast.innerHTML = `<span>${envelope.type === "join" ? `<span class="text-black">${envelope.username}</span> has entered the game` : `<span class="text-black">${envelope.username}</span> has left the game`}</span>`;
-  toastContainer.appendChild(toast);
-  window.setTimeout(() => {
-    toast.remove();
-  }, 2750);
-}
-
 function showPointsToast(username: string, pointsAwarded: number) {
   const toastContainer = document.getElementById("toastContainer");
   if (!toastContainer) {
@@ -1381,7 +1122,7 @@ function showPointsToast(username: string, pointsAwarded: number) {
   toast.className = "alert border-2 border-pink-300 bg-white text-black shadow-lg";
   toast.innerHTML = `
     <div class="flex items-center">
-      <span class="font-bold">${username}&nbsp;</span>
+      <span class="font-bold">${escapeHtml(username)}&nbsp;</span>
       <span class="text-xl font-extrabold">+</span>
       <span class="text-xl font-extrabold text-green-300">${pointsAwarded}</span>
       <span class="font-bold">&nbsp;points!</span>
@@ -1410,26 +1151,18 @@ async function bootstrap() {
       return;
     }
 
+    // The tab can reconnect directly even if a one-off HTTP request would fail offline.
+    const membership = getMember("coop", roomId);
+    if (membership) {
+      openRoom(roomId, membership);
+      return;
+    }
     const user = ensureLocalPlayer();
-    const membership = getRoomMembership(roomId);
     const snapshot = await fetchRoom(roomId);
     setRecentRoom(roomId, snapshot.roomName);
-
-    if (membership) {
-      const membershipStillExists = snapshot.players.some((player) => player.playerId === membership);
-      if (membershipStillExists) {
-        renderOrUpdateGame(snapshot);
-        return;
-      }
-    }
-
     const usernameAvailable = !snapshot.players.some((player) => player.username.toLowerCase() === user.username.toLowerCase());
     if (usernameAvailable) {
-      const joinedSnapshot = await postJson(`${REFRACTOR_API_URL}/api/rooms/${roomId}/join`, {
-        username: user.username,
-      });
-      captureMembership(joinedSnapshot.roomId, user.username, joinedSnapshot);
-      renderOrUpdateGame(joinedSnapshot);
+      await enterRoom(`/api/rooms/${snapshot.roomId}/join`, { username: user.username });
       return;
     }
 

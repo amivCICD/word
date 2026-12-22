@@ -8,18 +8,12 @@ import org.springframework.stereotype.Component;
 import com.chicwordle.refactorserver.domain.RoomState;
 
 @Component
-public class RoomStore {
-    private final Map<String, RoomState> rooms = new ConcurrentHashMap<>();
+public class RoomStore extends RoomDirectory<RoomState> {
     private final Map<String, String> roomIdsByName = new ConcurrentHashMap<>();
     private final Map<String, String> roomNamesById = new ConcurrentHashMap<>();
 
-    public RoomState find(String roomId) {
-        return rooms.get(roomId);
-    }
-
-    public RoomState save(RoomState roomState) {
-        rooms.put(roomState.getRoomId(), roomState);
-        return roomState;
+    public void save(RoomState roomState) {
+        update(roomState.getRoomId(), roomState);
     }
 
     public synchronized boolean registerName(String roomId, String roomName, String normalizedRoomName) {
@@ -33,15 +27,16 @@ public class RoomStore {
 
     public RoomState findByNormalizedName(String normalizedRoomName) {
         String roomId = roomIdsByName.get(normalizedRoomName);
-        return roomId == null ? null : rooms.get(roomId);
+        return roomId == null ? null : find(roomId);
     }
 
     public String findName(String roomId) {
         return roomNamesById.get(roomId);
     }
 
-    public void delete(String roomId) {
-        rooms.remove(roomId);
+    @Override
+    public synchronized void delete(String roomId) {
+        super.delete(roomId);
         String roomName = roomNamesById.remove(roomId);
         if (roomName != null) {
             roomIdsByName.remove(normalizeRoomName(roomName), roomId);

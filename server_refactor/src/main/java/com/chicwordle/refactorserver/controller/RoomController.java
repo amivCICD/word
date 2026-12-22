@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.chicwordle.refactorserver.domain.CreateRoomRequest;
 import com.chicwordle.refactorserver.domain.JoinRoomRequest;
+import com.chicwordle.refactorserver.domain.JoinedRoom;
 import com.chicwordle.refactorserver.domain.ResetVoteRequest;
 import com.chicwordle.refactorserver.domain.RoomSnapshot;
 import com.chicwordle.refactorserver.service.RoomService;
@@ -34,12 +35,12 @@ public class RoomController {
     }
 
     @PostMapping
-    public RoomSnapshot createRoom(@RequestBody CreateRoomRequest request) {
+    public JoinedRoom<RoomSnapshot> createRoom(@RequestBody CreateRoomRequest request) {
         return roomService.createRoom(request);
     }
 
     @PostMapping("/{roomId}/join")
-    public RoomSnapshot joinRoom(@PathVariable String roomId, @RequestBody JoinRoomRequest request) {
+    public JoinedRoom<RoomSnapshot> joinRoom(@PathVariable String roomId, @RequestBody JoinRoomRequest request) {
         return roomService.joinRoom(roomId, request);
     }
 

@@ -22,7 +22,8 @@
           <div class="drawer-side">
             <label for="my-drawer" aria-label="close sidebar" class="drawer-overlay"></label>
             <ul class="menu bg-[url('/cozy_blanket.webp')] text-black font-bold text-xl min-h-full w-64 p-4">
-              <!-- Sidebar content here -->
+              <li><a href="./multi_player_refactor/" class="btn bg-black text-pink-300">Play Co-op</a></li>
+              <li><a href="./versus_refactor/" class="btn bg-white text-black">Versus Mode</a></li>
               <li class="startNewGame border border-black btn bg-white bg-opacity-50 text-black font-bold text-xl">Start New Game</li>
             </ul>
           </div>
@@ -111,11 +112,10 @@
       <div class="items-center justify-center pt-6 sm:mt-5 pb-20 flex flex-col gap-8">
         <div id="startNewGameBtn" class="startNewGame btn p-2 rounded-md font-bold text-xl text-pink-300 bg-black hidden">Start New Game</div>
         <div class="flex items-center justify-center">
-          <a href="./multi_player_refactor/">
-            <div class="btn p-2 rounded-md font-bold text-xl text-pink-300 bg-black">
-              Play Multiplayer
-            </div>
-          </a>
+          <nav class="flex flex-wrap justify-center gap-3" aria-label="Multiplayer modes">
+            <a href="./multi_player_refactor/" class="btn p-2 rounded-md font-bold text-xl text-pink-300 bg-black">Play Co-op</a>
+            <a href="./versus_refactor/" class="btn p-2 rounded-md font-bold text-xl text-black bg-white border border-black">Versus Mode</a>
+          </nav>
         </div>
       </div>
 
