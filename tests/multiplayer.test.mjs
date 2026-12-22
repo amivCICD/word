@@ -41,6 +41,72 @@ function lifecycle(page, name) {
   return page.evaluate(event => window.dispatchEvent(new Event(event)), name);
 }
 
+async function gameStyles(page) {
+  return page.evaluate(() => {
+    const style = selector => {
+      const { width, height, font, backgroundColor, color, border, borderRadius } =
+        getComputedStyle(document.querySelector(selector));
+      return { width, height, font, backgroundColor, color, border, borderRadius };
+    };
+    return [".game-board .word-row", ".key-row .kbd", "#enter", "#backspace"].map(style);
+  });
+}
+
+async function checkLayout(page, width, height) {
+  await page.setViewportSize({ width, height });
+  const layout = await page.evaluate(() => {
+    const tiles = [...document.querySelectorAll(".game-board .word-row")];
+    const keys = [...document.querySelectorAll(".key-row .kbd")];
+    return {
+      width: document.documentElement.scrollWidth,
+      frames: tiles.filter(tile => {
+        const style = getComputedStyle(tile);
+        return style.borderStyle === "solid" && style.borderColor === "rgb(255, 255, 255)"
+          && parseFloat(style.borderWidth) >= 2;
+      }).length,
+      visibleKeys: keys.filter(key => {
+        const rect = key.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+      }).length,
+    };
+  });
+  assert.deepEqual(layout, { width, frames: 30, visibleKeys: 28 }, `Game layout at ${width}×${height}`);
+}
+
+test("one multiplayer link opens the mode chooser and co-op keeps its frames after scoring", async t => {
+  const page = await player(t, true);
+  // The multiplayer link must work independently of the daily word service.
+  await page.route("**/wordoftheday", route => route.abort());
+  await page.goto(base + "/");
+  const original = await gameStyles(page);
+  const play = page.getByRole("link", { name: "Play multiplayer", exact: true });
+  assert.equal(await page.locator('a[href*="multiplayer"], a[href*="multi_player_refactor"], a[href*="versus_refactor"]').count(), 1);
+  await checkLayout(page, 740, 390);
+  await checkLayout(page, 320, 568);
+  await page.tap(".key-row .kbd");
+  await play.press("Enter");
+  await page.waitForURL(base + "/multiplayer/");
+  await page.getByRole("link", { name: "Versus", exact: true }).tap();
+  await page.waitForSelector("#versus-username-input");
+  await page.getByRole("link", { name: /Change mode/ }).tap();
+  await page.getByRole("link", { name: "Co-op", exact: true }).tap();
+  await page.fill("#room-id-input", "frames-" + Date.now());
+  await page.tap("#create-room-btn");
+  await waitForConnections(page);
+  await checkLayout(page, 390, 844);
+  assert.deepEqual(await gameStyles(page), original);
+  await page.keyboard.type("CRANE");
+  await waitForText(page, "#cell-0-4", "E");
+  await page.tap("#enter");
+  await page.waitForSelector('#cell-0-4[data-mark]:not([data-mark="empty"])');
+  await checkLayout(page, 320, 568);
+  await page.reload();
+  await waitForConnections(page);
+  await waitForText(page, "#cell-0-4", "E");
+  await checkLayout(page, 390, 844);
+  await checkLayout(page, 1280, 900);
+});
+
 async function chat(a, b) {
   await waitForConnections(a);
   await waitForConnections(b);
@@ -74,6 +140,9 @@ test("co-op preserves the current turn, draft and chat across mobile interruptio
   const host = (await (await room()).json()).currentTurn.playerId;
   await b.goto(url);
   await waitForConnections(b);
+  await checkLayout(a, 320, 568);
+  await checkLayout(a, 740, 390);
+  await checkLayout(a, 390, 844);
   await chat(a, b);
   await a.keyboard.type("CRA");
   await waitForText(b, "#cell-0-2", "A");
@@ -150,6 +219,8 @@ async function finishBoard(page, firstRow = 0) {
 test("Versus broadcasts readiness, protects guesses, and shares results and rematches", async t => {
   const a = await player(t, true);
   const b = await player(t);
+  await a.goto(base + "/");
+  const original = await gameStyles(a);
   await a.goto(base + "/versus_refactor/");
   await a.fill("#versus-username-input", "Alice");
   await a.click("#versus-create-room-btn");
@@ -177,12 +248,10 @@ test("Versus broadcasts readiness, protects guesses, and shares results and rema
   await checkSilentDisconnect(a);
 
   for (const [width, height] of [[320, 568], [740, 390], [390, 844]]) {
-    await a.setViewportSize({ width, height });
-    await a.waitForFunction(() => {
-      const keyboard = document.querySelector("#keyboard").getBoundingClientRect();
-      return document.documentElement.scrollWidth <= innerWidth && keyboard.bottom <= innerHeight;
-    });
+    await checkLayout(a, width, height);
   }
+  assert.deepEqual(await gameStyles(a), original);
+  await checkLayout(b, 1280, 900);
   for (const key of "CRA") await a.tap(`[data-key="${key}"]`);
   await chat(a, b);
   assert.equal(await a.textContent("#cell-0-3"), "");
@@ -192,6 +261,7 @@ test("Versus broadcasts readiness, protects guesses, and shares results and rema
   await a.keyboard.type("NE");
   await a.keyboard.press("Enter");
   await a.waitForSelector("#cell-0-0[data-mark]", { state: "attached" });
+  if (await a.isVisible("#keyboard")) await checkLayout(a, 390, 844);
   assert.equal(await b.textContent("#versus-board"), "");
   const publicRoom = await (await fetch(base + "/api/versus/rooms/" + code)).json();
   assert.equal(publicRoom.players[0].guesses, 1);

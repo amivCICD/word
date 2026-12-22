@@ -6,6 +6,11 @@ import org.springframework.web.bind.annotation.GetMapping;
 @Controller
 public class PageForwardController {
 
+    @GetMapping({"/multiplayer", "/multiplayer/"})
+    public String multiplayer() {
+        return "forward:/multiplayer/index.html";
+    }
+
     @GetMapping("/multi_player_refactor")
     public String multiPlayerRefactorRoot() {
         return "forward:/multi_player_refactor/index.html";

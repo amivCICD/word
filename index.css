@@ -1,5 +1,6 @@
 @import "tailwindcss" source(none);
 @source "./index.html";
+@source "./multiplayer/**/*.html";
 @source "./multi_player/**/*.html";
 @source "./multi_player_refactor/**/*.html";
 @source "./versus_refactor/**/*.html";

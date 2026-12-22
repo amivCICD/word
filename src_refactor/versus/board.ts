@@ -9,7 +9,7 @@ export function makeBoard(container: HTMLElement, rows: BoardRow[] = []) {
   const tiles: HTMLElement[] = [];
   for (let i = 0; i < MAX_ROWS * WORD_LENGTH; i++) {
     const tile = document.createElement("span");
-    tile.className = "tile";
+    tile.className = "word-row bg-black text-pink-300";
     const row = Math.floor(i / WORD_LENGTH);
     const column = i % WORD_LENGTH;
     const cell = rows[row]?.cells[column];
@@ -34,11 +34,15 @@ function makeKeyboard(onKey: (key: string) => void) {
   const buttons = new Map<string, HTMLButtonElement>();
   for (const keys of [[..."QWERTYUIOP"], [..."ASDFGHJKL"], ["ENTER", ..."ZXCVBNM", "BACKSPACE"]]) {
     const row = document.createElement("div");
+    row.className = "key-row";
     for (const key of keys) {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.key = key;
-      button.textContent = key === "BACKSPACE" ? "⌫" : key === "ENTER" ? "Enter" : key;
+      button.className = "kbd bg-black text-pink-200";
+      if (key.length === 1) button.classList.add("kbd-xl");
+      else button.id = key.toLowerCase();
+      button.textContent = key === "BACKSPACE" ? "⤎" : key === "ENTER" ? "Enter" : key;
       button.setAttribute("aria-label", key === "BACKSPACE" ? "Backspace" : button.textContent);
       button.onclick = (event) => {
         if (event.detail) button.blur();

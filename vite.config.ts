@@ -13,6 +13,10 @@ function customRoutingPlugin() {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const url = req.url || '';
+        const pathname = url.split('?')[0];
+        if (pathname === '/multiplayer' || pathname === '/multiplayer/') {
+          req.url = '/multiplayer/index.html' + url.slice(pathname.length);
+        }
         // console.log("Plugin middleware hit, URL:", url);
         if (url.startsWith('/multi_player/') && !url.endsWith('/multi_player/index.html')) {
           console.log("Rewriting to /multi_player/index.html for:", url);
@@ -22,8 +26,8 @@ function customRoutingPlugin() {
           console.log("Rewriting to /multi_player_refactor/index.html for:", url);
           req.url = `/multi_player_refactor/index.html${url.includes('?') ? url.substring(url.indexOf('?')) : ''}`;
         }
-        if (url.split('?')[0] === '/versus_refactor/') {
-          req.url = `/versus_refactor/index.html${url.includes('?') ? url.substring(url.indexOf('?')) : ''}`;
+        if (pathname === '/versus_refactor/') {
+          req.url = '/versus_refactor/index.html' + url.slice(pathname.length);
         }
         next();
       });
@@ -57,6 +61,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         input: {
           main: resolve(__dirname, 'index.html'),
+          multiplayer: resolve(__dirname, 'multiplayer/index.html'),
           multi_player: resolve(__dirname, 'multi_player/index.html'),
           single_player_refactor: resolve(__dirname, 'single_player_refactor/index.html'),
           multi_player_refactor: resolve(__dirname, 'multi_player_refactor/index.html'),

@@ -55,9 +55,8 @@ declare const confetti: ((options: Record<string, unknown>) => void) | undefined
 
 const REFRACTOR_API_URL = "";
 const app = document.getElementById("app");
-const DEFAULT_KEYBOARD_CLASS = "kbd kbd-xl text-base sm:text-xl text-pink-200 bg-black h-20";
-const DEFAULT_ENTER_CLASS = "kbd kbd-xl text-base sm:text-xl text-pink-200 bg-black h-20";
-const DEFAULT_BACKSPACE_CLASS = "kbd kbd-xl text-base sm:text-xl text-pink-200 bg-black font-bold w-16 sm:w-[73px] h-20";
+const DEFAULT_KEYBOARD_CLASS = "kbd kbd-xl text-pink-200 bg-black";
+const CONTROL_KEY_CLASS = "kbd text-pink-200 bg-black";
 const USERNAME_MAX_LENGTH = 15;
 
 let chatSocket: ReturnType<typeof connectChat> | null = null;
@@ -149,46 +148,27 @@ function roomChooserMarkup(defaultRoomName: string, invited = false) {
     : "";
   return `
     <div id="toastContainer" class="toast toast-top toast-center z-50"></div>
-    <div class="flex flex-col gap-6">
-      <div class="bg-transparent p-1 sm:p-4 flex flex-row items-center justify-start">
-        <h1 class="text-2xl sm:text-4xl font-bold text-center text-black italic mx-auto">WORDLE</h1>
+    <h1 class="game-title">WORDLE</h1>
+    <section class="room-panel">
+      <h2>Co-op</h2>
+      <p class="subtitle">${invited ? "Choose a username to join your teammates." : "Create a room or enter a friend’s room name to join."}</p>
+      ${recentRoomLabel}
+      <div class="room-fields">
+        <label>Username
+          <input id="username-input" autocomplete="nickname" value="${escapeHtml(currentUser.username)}"
+            placeholder="Username" maxlength="${USERNAME_MAX_LENGTH}" />
+        </label>
+        <label>Room name
+          <input id="room-id-input" value="${safeRoomName}" placeholder="Room name" ${invited ? "readonly" : ""} />
+        </label>
+        ${invited ? "" : `<button id="create-room-btn" class="btn bg-black text-pink-300">Create room</button>`}
+        <button id="open-room-btn" class="btn bg-black text-pink-300">${invited ? "Join room" : "Join existing room"}</button>
       </div>
-
-      <div class="bg-white/70 border border-black rounded-md p-6 text-center text-black w-full">
-        <p class="text-lg font-bold">Multiplayer</p>
-        <p class="mt-2 italic">${invited ? "Choose your username and join the room you were invited to." : "Create a room or join an existing one with your chosen username."}</p>
-        ${recentRoomLabel}
-        <div class="mt-6 flex flex-col gap-6 justify-center items-center">
-          <label class="floating-label">
-            <input
-              id="username-input"
-              class="input input-bordered input-xs sm:input-sm md:input-md lg:input-lg xl:input-xl bg-white text-black"
-              value="${escapeHtml(currentUser.username)}"
-              placeholder="Username"
-              maxlength="${USERNAME_MAX_LENGTH}"
-              type="text" />
-            <span class="bg-white rounded-lg border border-pink-300 p-1 italic">Username</span>
-          </label>
-          <div class="flex flex-col gap-3 justify-center items-center mx-auto">
-          <label class="floating-label w-full">
-            <input
-              id="room-id-input"
-              class="input input-bordered bg-white text-center input-xs sm:input-sm md:input-md lg:input-lg xl:input-xl text-black"
-              value="${safeRoomName}"
-              placeholder="Room name"
-              ${invited ? "readonly" : ""} />
-            <span class="bg-white rounded-lg border border-pink-300 p-1 italic">Room Name</span>
-          </label>
-          ${invited ? "" : `<button id="create-room-btn" class="btn bg-black text-pink-300 mx-auto">Create New Room</button>`}
-            <button id="open-room-btn" class="btn bg-black text-pink-300">${invited ? "Join Room" : "Join Existing Room"}</button>
-          </div>
-        </div>
-        <div class="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
-          <a href="../multi_player_refactor/" class="btn bg-black text-pink-300 w-36 mx-auto">Reset</a>
-          <a href="../versus_refactor/" class="btn bg-white text-black border border-black w-36 mx-auto">Versus Mode</a>
-        </div>
-      </div>
-    </div>
+      <nav class="room-links">
+        <a href="../multiplayer/" class="text-link">← Change mode</a>
+        <a href="../multi_player_refactor/" class="text-link">Reset</a>
+      </nav>
+    </section>
   `;
 }
 
@@ -199,7 +179,7 @@ function boardMarkup() {
       markup += `
         <div
           id="cell-${rowIndex}-${colIndex}"
-          class="word-row bg-black row-start-${rowIndex + 1} w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 border-white justify-center text-3xl sm:text-4xl font-bold text-pink-300"
+          class="word-row bg-black text-pink-300"
         ></div>
       `;
     }
@@ -211,58 +191,58 @@ function gameMarkup() {
   return `
     <div id="toastContainer" class="toast toast-top toast-center z-50"></div>
 
-    <div class="bg-transparent p-1 sm:p-4 flex flex-row items-center justify-start">
-      <h1 class="text-2xl font-bold text-center text-black italic sm:hidden ml-1">WORDLE</h1>
-      <h1 class="text-2xl sm:text-4xl font-bold text-center text-black italic mx-auto hidden sm:flex">WORDLE</h1>
-    </div>
+    <header class="room-header">
+      <h1 class="game-title">WORDLE</h1>
+    </header>
 
     ${chatMarkup}
     <div id="gameConnection" role="status" class="bg-white text-black text-center"></div>
 
-    <div class="flex flex-col items-center justify-center py-4 gap-2 sm:w-3/4 lg:w-1/2  2xl:w-1/3 mx-auto">
-      <span class="text-black italic font-bold">Players:</span>
-  <!--    <div id="userTurn" class="mt-3 min-h-8 rounded-md bg-white/80 px-4 py-2 text-xl text-black font-bold"></div> -->
-      <div id="playerQueue" class="mt-3 flex flex-col gap-2 w-full max-w-xs"></div>
-    </div>
+    <section class="coop-players">
+      <h2 class="italic font-bold">Players</h2>
+      <div id="playerQueue" class="flex flex-col gap-2"></div>
+    </section>
 
-    <div id="mainTainer" class="grid grid-rows-6 grid-cols-5 place-items-center mx-auto gap-none sm:gap-1 w-fit">
-      ${boardMarkup()}
-    </div>
+    <div class="game-play">
+      <div id="mainTainer" class="game-board">
+        ${boardMarkup()}
+      </div>
 
-    <div class="w-full pt-2 sm:mt-10">
-      <div class="my-1 flex justify-center gap-[1px] sm:gap-1 sm:text-xl font-bold select-none">
-        <kbd data-key="Q" class="${DEFAULT_KEYBOARD_CLASS}">Q</kbd>
-        <kbd data-key="W" class="${DEFAULT_KEYBOARD_CLASS}">W</kbd>
-        <kbd data-key="E" class="${DEFAULT_KEYBOARD_CLASS}">E</kbd>
-        <kbd data-key="R" class="${DEFAULT_KEYBOARD_CLASS}">R</kbd>
-        <kbd data-key="T" class="${DEFAULT_KEYBOARD_CLASS}">T</kbd>
-        <kbd data-key="Y" class="${DEFAULT_KEYBOARD_CLASS}">Y</kbd>
-        <kbd data-key="U" class="${DEFAULT_KEYBOARD_CLASS}">U</kbd>
-        <kbd data-key="I" class="${DEFAULT_KEYBOARD_CLASS}">I</kbd>
-        <kbd data-key="O" class="${DEFAULT_KEYBOARD_CLASS}">O</kbd>
-        <kbd data-key="P" class="${DEFAULT_KEYBOARD_CLASS}">P</kbd>
-      </div>
-      <div class="my-1 flex w-full justify-center gap-[1px] sm:gap-1 sm:text-xl font-bold select-none">
-        <kbd data-key="A" class="${DEFAULT_KEYBOARD_CLASS}">A</kbd>
-        <kbd data-key="S" class="${DEFAULT_KEYBOARD_CLASS}">S</kbd>
-        <kbd data-key="D" class="${DEFAULT_KEYBOARD_CLASS}">D</kbd>
-        <kbd data-key="F" class="${DEFAULT_KEYBOARD_CLASS}">F</kbd>
-        <kbd data-key="G" class="${DEFAULT_KEYBOARD_CLASS}">G</kbd>
-        <kbd data-key="H" class="${DEFAULT_KEYBOARD_CLASS}">H</kbd>
-        <kbd data-key="J" class="${DEFAULT_KEYBOARD_CLASS}">J</kbd>
-        <kbd data-key="K" class="${DEFAULT_KEYBOARD_CLASS}">K</kbd>
-        <kbd data-key="L" class="${DEFAULT_KEYBOARD_CLASS}">L</kbd>
-      </div>
-      <div class="my-1 flex w-full justify-center gap-[1px] sm:gap-1 sm:text-xl font-bold select-none">
-        <kbd id="enter" class="${DEFAULT_ENTER_CLASS}">Enter</kbd>
-        <kbd data-key="Z" class="${DEFAULT_KEYBOARD_CLASS}">Z</kbd>
-        <kbd data-key="X" class="${DEFAULT_KEYBOARD_CLASS}">X</kbd>
-        <kbd data-key="C" class="${DEFAULT_KEYBOARD_CLASS}">C</kbd>
-        <kbd data-key="V" class="${DEFAULT_KEYBOARD_CLASS}">V</kbd>
-        <kbd data-key="B" class="${DEFAULT_KEYBOARD_CLASS}">B</kbd>
-        <kbd data-key="N" class="${DEFAULT_KEYBOARD_CLASS}">N</kbd>
-        <kbd data-key="M" class="${DEFAULT_KEYBOARD_CLASS}">M</kbd>
-        <kbd id="backspace" class="${DEFAULT_BACKSPACE_CLASS}">&lBarr;</kbd>
+      <div class="game-keyboard">
+        <div class="key-row">
+          <kbd data-key="Q" class="${DEFAULT_KEYBOARD_CLASS}">Q</kbd>
+          <kbd data-key="W" class="${DEFAULT_KEYBOARD_CLASS}">W</kbd>
+          <kbd data-key="E" class="${DEFAULT_KEYBOARD_CLASS}">E</kbd>
+          <kbd data-key="R" class="${DEFAULT_KEYBOARD_CLASS}">R</kbd>
+          <kbd data-key="T" class="${DEFAULT_KEYBOARD_CLASS}">T</kbd>
+          <kbd data-key="Y" class="${DEFAULT_KEYBOARD_CLASS}">Y</kbd>
+          <kbd data-key="U" class="${DEFAULT_KEYBOARD_CLASS}">U</kbd>
+          <kbd data-key="I" class="${DEFAULT_KEYBOARD_CLASS}">I</kbd>
+          <kbd data-key="O" class="${DEFAULT_KEYBOARD_CLASS}">O</kbd>
+          <kbd data-key="P" class="${DEFAULT_KEYBOARD_CLASS}">P</kbd>
+        </div>
+        <div class="key-row">
+          <kbd data-key="A" class="${DEFAULT_KEYBOARD_CLASS}">A</kbd>
+          <kbd data-key="S" class="${DEFAULT_KEYBOARD_CLASS}">S</kbd>
+          <kbd data-key="D" class="${DEFAULT_KEYBOARD_CLASS}">D</kbd>
+          <kbd data-key="F" class="${DEFAULT_KEYBOARD_CLASS}">F</kbd>
+          <kbd data-key="G" class="${DEFAULT_KEYBOARD_CLASS}">G</kbd>
+          <kbd data-key="H" class="${DEFAULT_KEYBOARD_CLASS}">H</kbd>
+          <kbd data-key="J" class="${DEFAULT_KEYBOARD_CLASS}">J</kbd>
+          <kbd data-key="K" class="${DEFAULT_KEYBOARD_CLASS}">K</kbd>
+          <kbd data-key="L" class="${DEFAULT_KEYBOARD_CLASS}">L</kbd>
+        </div>
+        <div class="key-row">
+          <kbd id="enter" class="${CONTROL_KEY_CLASS}">Enter</kbd>
+          <kbd data-key="Z" class="${DEFAULT_KEYBOARD_CLASS}">Z</kbd>
+          <kbd data-key="X" class="${DEFAULT_KEYBOARD_CLASS}">X</kbd>
+          <kbd data-key="C" class="${DEFAULT_KEYBOARD_CLASS}">C</kbd>
+          <kbd data-key="V" class="${DEFAULT_KEYBOARD_CLASS}">V</kbd>
+          <kbd data-key="B" class="${DEFAULT_KEYBOARD_CLASS}">B</kbd>
+          <kbd data-key="N" class="${DEFAULT_KEYBOARD_CLASS}">N</kbd>
+          <kbd data-key="M" class="${DEFAULT_KEYBOARD_CLASS}">M</kbd>
+          <kbd id="backspace" class="${CONTROL_KEY_CLASS}">&lBarr;</kbd>
+        </div>
       </div>
     </div>
 
@@ -305,14 +285,14 @@ function renderLanding(defaultRoomName = getRecentRoomName() ?? "", invited = fa
   chatSocket = gameSocket = null;
   lastTerminalSignature = null;
   latestSnapshot = null;
-  app.className = "bg-transparent w-full min-h-screen sm:w-3/4 mx-auto p-0 sm:p-1 pb-10";
+  app.className = "room-entry";
   app.innerHTML = roomChooserMarkup(defaultRoomName, invited);
   bindLandingControls();
 }
 
 function renderGameShell() {
   if (!app) return;
-  app.className = "bg-transparent w-full min-h-screen sm:w-3/4 mx-auto p-0 sm:p-1 pb-10";
+  app.className = "coop-room";
   app.innerHTML = gameMarkup();
   bindKeyboardPressEffects();
   bindGameplayInput();
@@ -324,58 +304,19 @@ function renderError(message: string) {
   app.className = "bg-transparent w-full min-h-screen sm:w-3/4 mx-auto p-4 sm:p-6";
   app.innerHTML = `
     <div class="bg-white/80 border border-red-600 rounded-md p-6 text-center text-black">
-      <h1 class="text-xl font-bold text-red-600">Refactor Multiplayer</h1>
+      <h1 class="text-xl font-bold text-red-600">Co-op</h1>
       <p class="mt-3">${escapeHtml(message)}</p>
       <div class="mt-6">
-        <a href="../multi_player_refactor/" class="btn bg-black text-pink-300">Back To Refactor</a>
+        <a href="../multi_player_refactor/" class="btn bg-black text-pink-300">Back to Co-op</a>
       </div>
     </div>
   `;
-}
-
-function getCellClasses(status: string) {
-  const base = "word-row w-[56px] h-[56px] sm:w-16 sm:h-16 flex items-center border-2 sm:border-3 justify-center text-3xl sm:text-4xl font-bold";
-  switch (status) {
-    case "correct":
-      return `${base} bg-green-200 border-green-200 text-black`;
-    case "present":
-      return `${base} bg-yellow-200 border-yellow-200 text-black`;
-    case "miss":
-      return `${base} bg-slate-500 border-slate-500 text-white`;
-    default:
-      return `${base} bg-black border-white text-pink-300`;
-  }
-}
-
-function getKeyboardClasses(letter: string, status: string | undefined) {
-  const base = letter === "ENTER"
-    ? "kbd kbd-xl bg-black text-pink-200 h-20"
-    : letter === "BACKSPACE"
-      ? "kbd kbd-xl bg-black text-pink-200 font-bold w-16 sm:w-[73px] h-20"
-      : "kbd kbd-xl bg-black text-pink-200 h-20";
-  if (status === "correct") {
-    return `${base} bg-green-200 text-black`;
-  }
-  if (status === "present") {
-    return `${base} bg-yellow-200 text-black`;
-  }
-  if (status === "miss") {
-    return `${base} bg-slate-500 text-white`;
-  }
-  return base;
 }
 
 function applySnapshot(snapshot: RoomSnapshot, options?: { revealRowIndex?: number | null }) {
   const previousSnapshot = latestSnapshot;
   latestSnapshot = snapshot;
   clearPressedKeyboardHighlights();
-
-  const userTurn = document.getElementById("userTurn");
-  if (userTurn) {
-    userTurn.textContent = isTerminalStatus(snapshot.status)
-      ? "Game Over"
-      : snapshot.currentTurn?.username ?? "Waiting...";
-  }
 
   renderPlayerQueue(snapshot);
 
@@ -388,13 +329,9 @@ function applySnapshot(snapshot: RoomSnapshot, options?: { revealRowIndex?: numb
       }
 
       const previousLetter = previousSnapshot?.board.rows[rowIndex]?.cells[colIndex]?.letter ?? "";
-      if (!shouldAnimateReveal) {
-        element.className = getCellClasses(cell.status);
-        element.innerHTML = cell.letter || "";
-      } else {
-        element.className = getCellClasses("empty");
-        element.innerHTML = cell.letter || "";
-      }
+      element.classList.remove("box");
+      element.dataset.mark = shouldAnimateReveal ? "empty" : cell.status;
+      element.textContent = cell.letter || "";
 
       if (cell.letter !== previousLetter && cell.letter) {
         element.classList.add("animate-pulse");
@@ -403,21 +340,11 @@ function applySnapshot(snapshot: RoomSnapshot, options?: { revealRowIndex?: numb
     });
   });
 
-  const keyboardElements = Array.from(document.querySelectorAll<HTMLElement>(".kbd"));
-  keyboardElements.forEach((element) => {
-    const keyValue = element.dataset.key?.toUpperCase()
-      ?? (element.id === "enter" ? "ENTER" : element.id === "backspace" ? "BACKSPACE" : element.textContent?.trim().toUpperCase() ?? "");
-    if (!keyValue) {
-      return;
-    }
-    const status = keyValue === "ENTER" || keyValue === "BACKSPACE" ? undefined : snapshot.board.keyboard[keyValue];
-    if (options?.revealRowIndex == null) {
-      element.className = getKeyboardClasses(keyValue, status);
-      element.style.color = status === "correct" || status === "present" ? "black" : status === "miss" ? "white" : "";
-    } else if (keyValue === "ENTER" || keyValue === "BACKSPACE") {
-      element.style.color = "";
-    }
-  });
+  if (options?.revealRowIndex == null) {
+    document.querySelectorAll<HTMLElement>(".kbd[data-key]").forEach(key => {
+      key.dataset.mark = snapshot.board.keyboard[key.dataset.key!] ?? "empty";
+    });
+  }
 
   if (options?.revealRowIndex != null) {
     revealAnimationChain = revealAnimationChain.then(() => animateRevealRow(snapshot, options.revealRowIndex!));
@@ -604,8 +531,7 @@ async function animateRevealRow(snapshot: RoomSnapshot, rowIndex: number) {
     element.classList.add("box");
     await wait(500);
     if (latestSnapshot?.board.rows[rowIndex]?.cells[colIndex]?.status !== cell.status) return;
-    element.className = getCellClasses(cell.status);
-    element.innerHTML = cell.letter || "";
+    element.dataset.mark = cell.status;
     element.classList.remove("box");
     updateKeyboardForCell(cell);
   }
@@ -616,8 +542,7 @@ function updateKeyboardForCell(cell: BoardCell) {
   if (!keyboardElement) {
     return;
   }
-  keyboardElement.className = getKeyboardClasses(cell.letter, cell.status);
-  keyboardElement.style.color = cell.status === "correct" || cell.status === "present" ? "black" : cell.status === "miss" ? "white" : "";
+  keyboardElement.dataset.mark = cell.status;
 }
 
 function wait(ms: number) {
@@ -920,7 +845,6 @@ function renderPlayerQueue(snapshot: RoomSnapshot) {
   }
 
   const orderedPlayers = [...snapshot.players].sort((left, right) => left.turnOrder - right.turnOrder);
-  queueContainer.className = "mt-3 flex w-full flex-col gap-2";
   const previousCurrentPlayerId = lastHighlightedPlayerId;
 
   const currentIndex = orderedPlayers.findIndex(player => player.playerId === snapshot.currentTurn?.playerId);
@@ -930,12 +854,12 @@ function renderPlayerQueue(snapshot: RoomSnapshot) {
     const isCurrent = snapshot.currentTurn?.playerId === player.playerId;
     const label = !player.connected ? "Away" : isCurrent ? "Current" : player === next ? "Next" : "";
     return `
-      <div data-player-pill="${player.playerId}" class="flex items-center justify-between rounded-md border px-4 py-2 transition-all duration-500 ease-out overflow-hidden ${isCurrent ? "border-pink-300 bg-white shadow-sm opacity-100" : "border-black bg-white/70 opacity-70"}">
-        <span class="min-w-0 truncate font-bold text-lg p-4 ${isCurrent ? "text-pink-300" : "text-black"}">${escapeHtml(player.username)}</span>
-        <div class="ml-4 flex shrink-0 items-center gap-3">
-          <span class="text-xs font-bold text-black p-4">${player.gameScore} game • ${player.totalScore} total</span>
+      <div data-player-pill="${player.playerId}" class="flex items-center justify-between gap-2 rounded-md border overflow-hidden ${isCurrent ? "border-pink-300 bg-white shadow-sm opacity-100" : "border-black bg-white/70 opacity-70"}">
+        <span class="min-w-0 truncate font-bold text-lg ${isCurrent ? "text-pink-300" : "text-black"}">${escapeHtml(player.username)}</span>
+        <div class="flex shrink-0 items-center gap-2">
+          <span class="text-xs font-bold text-black">${player.gameScore} game • ${player.totalScore} total</span>
           ${label
-            ? `<span class="rounded-full p-4 text-[11px] font-semibold uppercase tracking-[0.18em] ${isCurrent ? "bg-pink-100 text-black" : " text-black"}">${label}</span>`
+            ? `<span class="turn-label rounded-full text-[11px] font-semibold uppercase tracking-[0.18em] ${isCurrent ? "bg-pink-100 text-black" : " text-black"}">${label}</span>`
             : ""}
         </div>
       </div>
