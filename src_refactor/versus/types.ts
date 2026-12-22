@@ -1,4 +1,5 @@
-export type Mark = "correct" | "present" | "miss";
+import type { Mark } from "../shared/marks";
+
 export type BoardRow = { cells: { letter: string; status: Mark }[] };
 
 export type Player = {

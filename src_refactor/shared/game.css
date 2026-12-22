@@ -69,12 +69,10 @@
   color: black;
 }
 
-/* The original game uses Tailwind utilities. Multiplayer gets marks from the server. */
+/* Tiles and keys use the same marks in all three modes. */
 [data-mark="correct"] { background-color: var(--color-green-200); color: black; }
 [data-mark="present"] { background-color: var(--color-yellow-200); color: black; }
 [data-mark="miss"] { background-color: var(--color-slate-500); color: white; }
-.game-board :is(.bg-green-200, .bg-yellow-200) { color: black; }
-:is(.game-board, .game-keyboard) .bg-slate-500 { color: white; }
 
 @media (min-width: 40rem) {
   .game-title { font-size: 2.25rem; line-height: 2.5rem; }

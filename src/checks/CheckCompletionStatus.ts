@@ -1,8 +1,8 @@
 
 
 export class CheckCompletionStatus {
-    private completed: boolean;
-    private completionDate: Date | null;
+    private completed = false;
+    private completionDate: Date | null = null;
     private static instance: CheckCompletionStatus;
 
     constructor() {

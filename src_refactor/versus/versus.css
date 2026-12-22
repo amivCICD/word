@@ -22,7 +22,6 @@ button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visibl
 
 /* Room, invitation and live player status */
 #room { width: min(32rem, 100% - 1.5rem); margin: 0 auto 1rem; text-align: center; }
-.room-heading { font-style: italic; }
 #roundLabel { font-size: .9rem; margin-left: .5rem; font-style: normal; font-weight: 600; }
 .share-row {
   margin: 1rem 0;
@@ -35,25 +34,11 @@ button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visibl
 .caption { display: block; font-size: .875rem; text-align: left; }
 #roomCode { font-size: 1.25rem; }
 .icon { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-#players, .boards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
-.player {
-  background: rgb(255 255 255 / 80%);
-  border: 1px solid black;
-  border-radius: .375rem;
-  padding: .75rem .375rem;
-}
-.player.me { background: white; border-color: var(--color-pink-300); }
+.boards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .empty-seat { border-style: dashed; }
-.player-name { display: flex; align-items: center; justify-content: center; gap: .4rem; }
-.name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.you, .wins { font-weight: 600; font-size: .75rem; }
-.you { background: var(--color-pink-200); padding: .1rem .35rem; border-radius: .25rem; }
-.seat-state { display: block; font-size: .875rem; }
-.seat-state.ready { color: #166534; font-weight: 700; }
+.wins { font-weight: 600; font-size: .75rem; }
 #readyStatus { margin: 1.25rem auto 1rem; font-weight: 600; overflow-wrap: anywhere; }
 #room[data-phase="COUNTDOWN"] #readyStatus { font-size: 1.5rem; font-weight: 700; }
-#versus-ready-btn { width: min(100%, 19rem); font-size: 1.125rem; }
-#versus-ready-btn[aria-pressed="true"] { background: white; color: black; border-color: black; }
 #room footer { margin-top: 1rem; }
 
 /* Show the board directly against the blanket, as in single-player and co-op. */
@@ -137,7 +122,6 @@ dd { font-weight: 700; white-space: nowrap; }
 @media (orientation: landscape) and (max-height: 34rem) and (min-width: 35rem) {
   #room[data-phase="ROUND_ACTIVE"] { width: min(100%, 53rem); }
   #room[data-phase="ROUND_ACTIVE"] .player { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .25rem .5rem; }
-  .player-name { min-width: 0; }
   .seat-state { white-space: nowrap; }
   #waiting:not(:empty), .race-head { margin: 0; }
 }

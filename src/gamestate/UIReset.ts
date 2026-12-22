@@ -3,6 +3,7 @@
 export class UIReset {
     static resetKeyboard(): void {
         document.querySelectorAll('.kbd').forEach((key) => {
+            key.removeAttribute("data-mark");
             key.classList.remove(
                 'bg-yellow-200',
                 'bg-green-200',
@@ -15,7 +16,9 @@ export class UIReset {
     static resetWordRows(): void {
         document.querySelectorAll('.word-row').forEach((wordRow) => {
             wordRow.innerHTML = "";
+            wordRow.removeAttribute("data-mark");
             wordRow.classList.remove(
+                "box",
                 "bg-green-200",
                 "bg-yellow-200",
                 "bg-slate-500"

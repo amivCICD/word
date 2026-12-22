@@ -1,130 +1,33 @@
-import { wordOfTheDay } from "./getWordOfTheDay";
-import { wordOfTheDayLetters } from "./getWordOfTheDay";
-import { illuminateKeys } from "../../key_handlers/illuminateKeys.ts";
-import { GuessStarted } from "./GuessStarted.ts";
-import { GameOver } from "../../game_over_related/GameOver.ts";
+import { strongestMark, type Mark } from "../../../src_refactor/shared/marks.ts";
 
-const guessStarted = GuessStarted.getInstance();
-let incRow: number = 0;
-let guess: string = "";
+function evaluateGuess(guess: string, answer: string[]): Mark[] {
+    // Only unmatched copies can produce yellow tiles, one per copy from left to right.
+    const remaining = new Map<string, number>();
+    answer.forEach((letter, i) => {
+        if (letter !== guess[i]) remaining.set(letter, (remaining.get(letter) ?? 0) + 1);
+    });
 
-function checkForCorrectPosition(wordOfTheDayLetters: string[], guessArr: string[]) {
-    console.log("wordOfTheDayLetters from checkForCorrectPosition\t", wordOfTheDayLetters);
-
-    let aux = Array.from({ length: 5 });
-    let correctLetters = [];
-    for (let i = 0; i < wordOfTheDayLetters.length; i++) {
-        const element = wordOfTheDayLetters[i];
-        if (element === guessArr[i]) {
-            aux[i] = element;
-            correctLetters.push(element);
-        }
-    }
-    return { aux, correctLetters };
-}
-let keysArray = Array.from(document.querySelectorAll('.kbd'));
-function checkForCorrectLetter(letter: string, yellowWorthy: string[], correctPositionArr: string[], count: number) {
-    console.log('correctPositionArr\t', correctPositionArr);
-
-    // if (yellowWorthy.length) {
-        if (correctPositionArr[count] === letter.innerHTML) {
-            letter.classList.remove('bg-black');
-            letter.classList.add('bg-green-200');
-            illuminateKeys(letter.innerHTML, "green");
-
-            keysArray.filter((key) => key.innerHTML === letter.innerHTML)[0].classList.remove("bg-black")
-            keysArray.filter((key) => key.innerHTML === letter.innerHTML)[0].classList.remove("bg-yellow-200")
-            keysArray.filter((key) => key.innerHTML === letter.innerHTML)[0].classList.add("bg-green-200")
-
-            // keysArray = keysArray.filter((key) => key.innerHTML !== letter.innerHTML);
-        }
-        else if (yellowWorthy.includes(letter.innerHTML) && correctPositionArr.indexOf(letter.innerHTML) === -1) {
-            letter.classList.remove('bg-black');
-            letter.classList.add('bg-yellow-200');
-            if (!correctPositionArr.includes(letter.innerHTML)) {
-                illuminateKeys(letter.innerHTML, "hit");
-            }
-            yellowWorthy = yellowWorthy.shift();
-        }
-        else if (correctPositionArr[count] !== letter.innerHTML) {
-            letter.classList.remove('bg-black');
-            letter.classList.add('bg-slate-500');
-            illuminateKeys(letter.innerHTML, "miss");
-        }
-
-
-
+    return Array.from(guess, (letter, i) => {
+        if (letter === answer[i]) return "correct";
+        const count = remaining.get(letter) ?? 0;
+        if (!count) return "miss";
+        remaining.set(letter, count - 1);
+        return "present";
+    });
 }
 
+export async function appendGuess(tiles: HTMLElement[], guess: string, answer: string[], signal: AbortSignal) {
+    const marks = evaluateGuess(guess, answer);
+    const keys = Array.from(document.querySelectorAll<HTMLElement>(".kbd"));
 
-let c: number = 0;
-const gameOver = GameOver.getInstance();
-export async function appendGuess(
-    divEl: HTMLDivElement[],
-    guessFromPrev: string,
-    wordOfTheDay: string,
-    wordOfTheDayLetters: string[],
-    gameState
-): Promise<number> {
-    let restart = false;
-    guessStarted.setGuessStartedTrue();
-    if (gameState.reset) {
-        incRow = 0;
-        guess = "";
-        c = 0;
-        illuminateKeys("", "", gameState.reset);
-        restart = false;
-        guessStarted.setGuessStartedFalse();
-        gameOver.setGameOverFalse();
-        return;
+    for (const [i, tile] of tiles.entries()) {
+        tile.classList.add("box");
+        await new Promise(resolve => setTimeout(resolve, 500));
+        if (signal.aborted) return;
+
+        tile.dataset.mark = marks[i];
+        tile.classList.remove("box");
+        const key = keys.find(key => key.textContent === guess[i]);
+        if (key) key.dataset.mark = strongestMark(key.dataset.mark, marks[i]);
     }
-
-
-    const guessAsArray = guessFromPrev.split("");
-    let filt = guessAsArray.filter(letter => wordOfTheDayLetters.includes(letter));
-    let yellowWorthy = [...new Set(filt)];
-    let correctPositionArr = checkForCorrectPosition(wordOfTheDayLetters, guessAsArray).aux;
-
-
-    // const match = checkForCorrectPosition(wordOfTheDayLetters, guessAsArray).aux;
-    // console.log('match\t', match);
-    // console.log('correctLetters\t', correctLetters);
-    // checkForCorrectLetter(correctLetters, guessAsArray, wordOfTheDayLetters);
-    // let correctLetters = checkForCorrectPosition(wordOfTheDayLetters, guessAsArray).correctLetters;
-
-    for (const letter of divEl) {
-        // letter.classList.toggle('animate-spin');
-        letter.classList.toggle('box');
-        await new Promise(res => setTimeout(res, 500));
-        console.log(letter.innerHTML);
-        // letter.classList.toggle('animate-spin');
-
-        guess += letter.innerHTML;
-
-        // if (wordOfTheDayLetters[c] === letter.innerHTML) {
-        //     letter.classList.remove('bg-black');
-        //     letter.classList.add('bg-green-200');
-        // } else if (wordOfTheDayLetters.includes(letter.innerHTML) && wordOfTheDayLetters[c] !== letter.innerHTML) {
-        //     letter.classList.remove('bg-black');
-        //     letter.classList.add('bg-yellow-200');
-        // }
-        checkForCorrectLetter(letter, yellowWorthy, correctPositionArr, c);
-        letter.classList.toggle('box');
-        illuminateKeys(letter.innerHTML, "miss");
-
-
-        c++;
-    }
-    if (guess === wordOfTheDay) {
-        console.log('You got it!');
-        restart = true;
-    } else if (incRow === 5 && guess !== wordOfTheDay) {
-        gameOver.setGameOverTrue();
-    } else {
-        guess = "";
-    }
-    c = 0;
-    incRow++;
-    guessStarted.setGuessStartedFalse();
-    return { incRow, restart, wordOfTheDay };
 }

@@ -1,5 +1,6 @@
 import { fireOffConfetti } from "../../game_over_related/fireOffConfetti";
 import { showFailureModal } from "../../game_over_related/showFailureModal";
+import { getLocalCurrentUser } from "../helper_functions/getLocalCurrentUser";
 import { sendMessage } from "../socket_related/initialize_web_socket";
 import { appendGuess } from "./appendGuess";
 
@@ -33,7 +34,8 @@ export async function handleGuess(state, data, gameOver, checkCompletionStatus) 
         state.gameComplete = true;
         state.checkCompletionStatus.setCompletedGame(); // added state. 08 27 2025 // removed state, not sure why this messes it up
         // console.log("You did not get the word...fire off modal...");
-        showFailureModal(state.wordOfTheDay);
+        const canRestart = state.currentPlayer != null && getLocalCurrentUser()?.userId?.toString() === state.currentPlayer.userId;
+        showFailureModal(state.wordOfTheDay, canRestart);
         state.userInput = "";
         setNewWordOnServer();
         // console.log("%%%%%%%%%%%%%%%resetting the game TWICE");

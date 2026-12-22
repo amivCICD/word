@@ -6,14 +6,15 @@
     <meta name="theme-color" content="#fbd8e7" />
     <link rel="icon" href="../assets/favicon-yxfIvqst.ico" />
     <title>Versus Mode · Chic Wordle</title>
-    <script type="module" crossorigin src="../assets/versus_refactor-j7qXKSaD.js"></script>
+    <script type="module" crossorigin src="../assets/versus_refactor-NaNAaGB8.js"></script>
     <link rel="modulepreload" crossorigin href="../assets/modulepreload-polyfill-B5Qt9EMX.js">
-    <link rel="modulepreload" crossorigin href="../assets/chat-DDIxGSnK.js">
-    <link rel="stylesheet" crossorigin href="../assets/chat-C61p6t0S.css">
-    <link rel="stylesheet" crossorigin href="../assets/versus_refactor-B74ErWL7.css">
-    <link rel="stylesheet" crossorigin href="../assets/style-pviZHEFq.css">
-    <link rel="stylesheet" crossorigin href="../assets/game-Dqa6x2DP.css">
-    <link rel="stylesheet" crossorigin href="../assets/multiplayer-7i5RESqq.css">
+    <link rel="modulepreload" crossorigin href="../assets/roomElements-CDEBkTK9.js">
+    <link rel="modulepreload" crossorigin href="../assets/marks-Cne0XVOE.js">
+    <link rel="stylesheet" crossorigin href="../assets/roomElements-C61p6t0S.css">
+    <link rel="stylesheet" crossorigin href="../assets/versus_refactor-BK7SikGA.css">
+    <link rel="stylesheet" crossorigin href="../assets/style-CSOtF5q2.css">
+    <link rel="stylesheet" crossorigin href="../assets/game-Co8VIYvj.css">
+    <link rel="stylesheet" crossorigin href="../assets/multiplayer-DIBX30dv.css">
   </head>
   <body>
     <main id="app">
@@ -61,7 +62,7 @@
               </svg>Copy room link
             </button>
           </div>
-          <div id="players" aria-label="Players" aria-live="polite"></div>
+          <div id="players" class="player-grid" aria-label="Players" aria-live="polite"></div>
           <section id="race" class="game-play" hidden>
             <div class="race-head">
               <span id="versus-board-status" role="status"></span>
@@ -74,7 +75,7 @@
           <section id="results" aria-live="polite" hidden></section>
           <div id="readyArea">
             <p id="readyStatus" role="status"></p>
-            <button id="versus-ready-btn" class="btn bg-black text-pink-300" type="button">Ready</button>
+            <button id="versus-ready-btn" class="room-action btn bg-black text-pink-300" type="button">Ready</button>
           </div>
           <footer class="room-links">
             <button class="text-link" data-rules>How to play</button>
