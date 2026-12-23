@@ -45,6 +45,16 @@ function lifecycle(page, name) {
   return page.evaluate(event => window.dispatchEvent(new Event(event)), name);
 }
 
+async function checkTileFlip(page) {
+  // Look for a real 3D transform while the last clue is still concealed.
+  await page.waitForFunction(() => {
+    const tile = document.querySelector(".game-board .word-row.box");
+    return tile && getComputedStyle(tile).transform.startsWith("matrix3d");
+  });
+  const last = await page.locator(".game-board .word-row").nth(4).getAttribute("data-mark");
+  assert.ok(!last || last === "empty");
+}
+
 async function gameStyles(page) {
   return page.evaluate(() => {
     const style = selector => {
@@ -91,6 +101,7 @@ test("single-player counts repeated letters per guess and keeps the best keyboar
   async function guess(row, word, expected) {
     await page.keyboard.type(word);
     await page.tap("#enter");
+    if (word === "AWAKE") await checkTileFlip(page);
     const tiles = page.locator(".game-board .word-row[data-mark]");
     await tiles.nth(row * 5 + 4).waitFor();
     assert.deepEqual(await tiles.evaluateAll(cells => cells.slice(-5).map(cell => cell.dataset.mark)), expected);
@@ -130,16 +141,28 @@ test("one multiplayer link opens the mode chooser and co-op keeps its frames aft
   await page.fill("#room-id-input", "frames-" + Date.now());
   await page.tap("#create-room-btn");
   await waitForConnections(page);
+  const teammate = await player(t);
+  await teammate.goto(page.url());
+  await waitForConnections(teammate);
   await checkLayout(page, 390, 844);
   assert.deepEqual(await gameStyles(page), original);
   await page.keyboard.type("CRANE");
   await waitForText(page, "#cell-0-4", "E");
   await page.tap("#enter");
+  await Promise.all([checkTileFlip(page), checkTileFlip(teammate)]);
+  // A vote broadcasts a fresh copy of the board during the reveal.
+  await teammate.click("#restart-vote-btn");
+  await waitForText(page, "#restartStatus", "1 of 2 votes");
+  for (const client of [page, teammate]) {
+    assert.equal(await client.getAttribute("#cell-0-4", "data-mark"), "empty");
+    assert.equal(await client.getAttribute('[data-key="E"]', "data-mark"), "empty");
+  }
   await page.waitForSelector('#cell-0-4[data-mark]:not([data-mark="empty"])');
   await checkLayout(page, 320, 568);
   await page.reload();
   await waitForConnections(page);
   await waitForText(page, "#cell-0-4", "E");
+  assert.equal(await page.locator(".game-board .box").count(), 0);
   await checkLayout(page, 390, 844);
   await checkLayout(page, 1280, 900);
 });
@@ -439,9 +462,10 @@ async function checkSilentDisconnect(page) {
 async function finishBoard(page, firstRow = 0) {
   const words = ["crane", "apple", "taste", "smile", "peach", "heart"];
   for (let row = firstRow; row < words.length; row++) {
-    if (await page.isHidden("#keyboard")) break;
+    if (await page.isDisabled("#enter")) break;
     await page.keyboard.type(words[row]);
     await page.keyboard.press("Enter");
+    // Start the next guess during this row's reveal, just as a fast player can.
     await page.waitForFunction(index => document.querySelector(`#cell-${index}-0[data-mark]`)
       || !document.getElementById("results").hidden, row);
   }
@@ -493,7 +517,8 @@ test("Versus broadcasts readiness, protects guesses, and shares results and rema
   await waitForText(a, "#cell-0-2", "A");
   await a.keyboard.type("NE");
   await a.keyboard.press("Enter");
-  await a.waitForSelector("#cell-0-0[data-mark]", { state: "attached" });
+  await checkTileFlip(a);
+  await a.waitForSelector("#cell-0-4[data-mark]", { state: "attached" });
   if (await a.isVisible("#keyboard")) await checkLayout(a, 390, 844);
   assert.equal(await b.textContent("#versus-board"), "");
   const publicRoom = await (await fetch(base + "/api/versus/rooms/" + code)).json();
@@ -507,7 +532,13 @@ test("Versus broadcasts readiness, protects guesses, and shares results and rema
   await lifecycle(a, "pagehide");
   await waitForText(b, "#players", "Away");
   await finishBoard(b);
+  await b.waitForSelector("#roundToast");
+  assert.ok(await b.isVisible("#race"));
+  assert.ok(await b.isHidden("#results"));
+  assert.equal(await b.textContent("#players .me .seat-state"), "Finished");
+  assert.equal(await b.locator("#versus-board .box").count(), 0);
   await b.waitForSelector("#results");
+  assert.ok(await b.isHidden("#roundToast"));
   await lifecycle(a, "pageshow");
   await a.waitForSelector("#results");
   assert.equal(await a.innerText("#results"), await b.innerText("#results"));

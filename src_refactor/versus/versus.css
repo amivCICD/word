@@ -12,7 +12,7 @@ button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visibl
 #landingError:empty { display: none; }
 #landingError { color: #9f1239; font-weight: 600; }
 #toastContainer { z-index: 60; pointer-events: none; max-width: 94%; }
-#toastContainer .message, #gameConnection:not(:empty) {
+#toastContainer .message, #roundToast, #gameConnection:not(:empty) {
   background: white;
   padding: .5rem 1rem;
   border: 1px solid black;
@@ -43,7 +43,7 @@ button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visibl
 
 /* Show the board directly against the blanket, as in single-player and co-op. */
 #room[data-phase="ROUND_ACTIVE"] { width: min(100%, 32rem); }
-#room[data-phase="ROUND_ACTIVE"] #roomContent { border: 0; background: none; padding: 0; }
+#room[data-phase="ROUND_ACTIVE"] #roomContent { position: relative; border: 0; background: none; padding: 0; }
 #room[data-phase="ROUND_ACTIVE"] #players { margin: .5rem; }
 #room[data-phase="ROUND_ACTIVE"] .player { padding-block: .375rem; }
 #room[data-phase="ROUND_ACTIVE"] footer { margin: 0; }
@@ -57,11 +57,32 @@ button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visibl
 #timer, table { font-variant-numeric: tabular-nums; }
 .cursor-tile { outline: 2px solid var(--color-pink-300); outline-offset: calc(-2px - var(--frame)); }
 #waiting:not(:empty) { margin: 1.5rem auto; font-weight: 700; overflow-wrap: anywhere; }
+/* Use the round heading's space so the toast leaves the tiles and chat visible. */
+#roundToast {
+  position: absolute;
+  top: .375rem;
+  inset-inline: 0;
+  width: fit-content;
+  margin-inline: auto;
+  font-size: clamp(.8125rem, 4vw, 1rem);
+  line-height: 1.25;
+  padding: .125rem .75rem;
+}
+#roundToast:not([hidden]) + .room-heading { visibility: hidden; }
 @media (prefers-reduced-motion: no-preference) {
-  #versus-board .word-row:not(:empty) { animation: tile-pop 135ms ease-out; }
-  #versus-board .word-row[data-mark] { animation: tile-flip 330ms ease-out; }
+  #versus-board .word-row:not(:empty, .box, [data-mark]) { animation: tile-pop 135ms ease-out; }
   @keyframes tile-pop { 50% { transform: scale(1.08); } }
-  @keyframes tile-flip { from { transform: rotateX(85deg); } to { transform: rotateX(0); } }
+  #roundToast { animation: round-toast 1.25s ease-in-out both; }
+  @keyframes round-toast {
+    0% { opacity: 0; transform: scale(.96); }
+    15%, 85% { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; }
+  }
+  #room[data-phase="ROUND_COMPLETE"] #roomContent { animation: show-results 240ms ease-out; }
+  @keyframes show-results {
+    from { opacity: 0; transform: translateY(.5rem); }
+    to { opacity: 1; transform: translateY(0); }
+  }
 }
 
 /* Scorecard and comparison */
@@ -114,6 +135,7 @@ dd { font-weight: 700; white-space: nowrap; }
 }
 @media (max-height: 50rem), (min-width: 40rem) and (max-height: 55rem) {
   #room[data-phase="ROUND_ACTIVE"] .room-heading { font-size: 1rem; }
+  #roundToast { font-size: .875rem; padding-block: 0; }
   #room[data-phase="ROUND_ACTIVE"] #players { margin-block: .25rem; }
   #room[data-phase="ROUND_ACTIVE"] .player { padding-block: .125rem; }
   .race-head { margin-block: .25rem; }

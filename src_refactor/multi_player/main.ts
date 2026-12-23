@@ -1,5 +1,6 @@
 import { chatMarkup, connectChat } from "../shared/chat";
 import { strongestMark, type Mark } from "../shared/marks";
+import { createReveals } from "../shared/reveal";
 import { element, playerCard } from "../shared/roomElements";
 import { connectSocket, forgetMember, getMember, rememberMember, type Membership } from "../shared/roomSocket";
 
@@ -69,7 +70,7 @@ let gameplayReady = false;
 let keyboardEffectsBound = false;
 let gameplayInputBound = false;
 let latestSnapshot: RoomSnapshot | null = null;
-let revealAnimationChain = Promise.resolve();
+const reveals = createReveals();
 let roomActionsBound = false;
 let lastTerminalSignature: string | null = null;
 
@@ -307,6 +308,7 @@ function renderLanding(defaultRoomName = getRecentRoomName() ?? "") {
   localPlayerId = null;
   lastTerminalSignature = null;
   latestSnapshot = null;
+  reveals.reset();
   app.className = "room-entry";
   app.innerHTML = roomChooserMarkup(defaultRoomName);
   bindLandingControls();
@@ -346,16 +348,17 @@ function applySnapshot(snapshot: RoomSnapshot, options?: { revealRowIndex?: numb
     || JSON.stringify(snapshot.players) !== JSON.stringify(previousSnapshot?.players);
   if (playersChanged) renderPlayerQueue(snapshot);
 
+  // A restart clears the first scored row, even if its last tile is still flipping.
+  if (reveals.active && snapshot.board.rows[0].cells[0].status === "empty") reveals.reset();
   snapshot.board.rows.forEach((row, rowIndex) => {
     const shouldAnimateReveal = options?.revealRowIndex === rowIndex;
     row.cells.forEach((cell, colIndex) => {
       const element = document.getElementById(`cell-${rowIndex}-${colIndex}`);
-      if (!element) {
+      if (!element || reveals.pending(element)) {
         return;
       }
 
       const previousLetter = previousSnapshot?.board.rows[rowIndex]?.cells[colIndex]?.letter ?? "";
-      element.classList.remove("box");
       element.dataset.mark = shouldAnimateReveal ? "empty" : cell.status;
       element.textContent = cell.letter || "";
 
@@ -366,14 +369,20 @@ function applySnapshot(snapshot: RoomSnapshot, options?: { revealRowIndex?: numb
     });
   });
 
-  if (options?.revealRowIndex == null) {
-    document.querySelectorAll<HTMLElement>(".kbd[data-key]").forEach(key => {
-      key.dataset.mark = snapshot.board.keyboard[key.dataset.key!] ?? "empty";
+  const rowIndex = options?.revealRowIndex;
+  if (rowIndex != null) {
+    const { cells } = snapshot.board.rows[rowIndex];
+    const tiles = cells.map((_, column) => document.getElementById(`cell-${rowIndex}-${column}`)!);
+    reveals.start(tiles, (tile, column) => {
+      tile.dataset.mark = cells[column].status;
+      updateKeyboardForCell(cells[column]);
     });
   }
 
-  if (options?.revealRowIndex != null) {
-    revealAnimationChain = revealAnimationChain.then(() => animateRevealRow(snapshot, options.revealRowIndex!));
+  if (!reveals.active) {
+    document.querySelectorAll<HTMLElement>(".kbd[data-key]").forEach(key => {
+      key.dataset.mark = snapshot.board.keyboard[key.dataset.key!] ?? "empty";
+    });
   }
 
   highlightCurrentCell(snapshot);
@@ -524,36 +533,12 @@ function findRevealRowIndex(previousSnapshot: RoomSnapshot | null, nextSnapshot:
   return null;
 }
 
-async function animateRevealRow(snapshot: RoomSnapshot, rowIndex: number) {
-  const row = snapshot.board.rows[rowIndex];
-  for (let colIndex = 0; colIndex < row.cells.length; colIndex++) {
-    const cell = row.cells[colIndex];
-    const element = document.getElementById(`cell-${rowIndex}-${colIndex}`);
-    if (!element) {
-      continue;
-    }
-
-    element.classList.add("box");
-    await wait(500);
-    if (latestSnapshot?.board.rows[rowIndex]?.cells[colIndex]?.status !== cell.status) return;
-    element.dataset.mark = cell.status;
-    element.classList.remove("box");
-    updateKeyboardForCell(cell);
-  }
-}
-
 function updateKeyboardForCell(cell: BoardCell) {
   const keyboardElement = findKeyboardElement(cell.letter);
   if (!keyboardElement || cell.status === "empty") {
     return;
   }
   keyboardElement.dataset.mark = strongestMark(keyboardElement.dataset.mark, cell.status);
-}
-
-function wait(ms: number) {
-  return new Promise<void>((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
 }
 
 function highlightCurrentCell(snapshot: RoomSnapshot) {
@@ -909,7 +894,7 @@ function syncGameOverModal(snapshot: RoomSnapshot) {
   const answer = document.getElementById("gameAnswer")!;
   const signature = `${snapshot.roomId}:${snapshot.status}:${snapshot.revealedWord ?? ""}`;
   if (isTerminalStatus(snapshot.status) && signature !== lastTerminalSignature) {
-    revealAnimationChain = revealAnimationChain.then(async () => {
+    void reveals.finished.then(() => {
       if (!modal.isConnected || lastTerminalSignature !== signature) return;
       document.getElementById("answerWord")!.textContent = snapshot.revealedWord ?? "Unknown";
       const definitions = snapshot.wordDefinition.map(capitalizeDefinition).join("\n");
