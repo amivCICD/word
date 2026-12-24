@@ -26,7 +26,9 @@ The active server reads the existing SQLite database at `../server/chicwordle.db
 
 ## Versus Mode
 
-Create a room and share its link or six-character code with one opponent. Both players see each other's Ready state immediately. A five-second countdown starts when both are online and ready. Either person can cancel the countdown with **Unready**.
+Choose **2 to 6 players**, including yourself, when creating a room. Share its link or six-character code. Everyone can see who's ready. A five-second countdown starts when every seat is filled and all players are online and ready. Anyone can cancel it with **Unready**.
+
+The creator is the host. In **Manage seats**, the host can close an empty seat or remove a player who opted out. Other players keep their Ready status. The room always requires at least two players. If the host leaves, the role passes to the next connected player when possible.
 
 Each player gets six guesses for the same five-letter word. During play you see the other player's progress, while their guesses stay private. The server records elapsed time, accepts only dictionary words and freezes your clock on a solve or sixth valid guess. Switching apps does not pause an active round.
 
@@ -39,7 +41,9 @@ Each player gets six guesses for the same five-letter word. During play you see 
 
 A solve always beats an unsolved board. The highest score wins. Equal scores go to fewer guesses, then lower elapsed time in milliseconds. An exact tie is a draw.
 
-Both players get the same scorecard when both finish. **Compare boards** reveals the guesses. Both players must ready up for a rematch. Choosing **Forfeit & leave** during play gives the opponent the win and the departing player zero points. Temporary disconnections keep your seat and board.
+Temporary disconnections keep your seat and board. During play, **Forfeit & leave** or host removal gives the departing player zero points. Hosts can only remove unfinished players while a round is active. Others continue playing, and the last remaining player wins by forfeit.
+
+When everyone finishes, two players see a side-by-side scorecard and larger groups see ranked standings. **Compare boards** reveals everyone's guesses. Players who forfeited remain on the scoreboard. The remaining players can ready up for a rematch.
 
 ## Multiplayer sessions
 
@@ -57,6 +61,6 @@ Rooms live in one running server process. There is no time limit for returning. 
 
 Run `npm run type:refactor` for the active TypeScript clients and `mvn -f server_refactor/pom.xml test` for server tests.
 
-For browser regression tests, run the server and Vite as above, then run `npx playwright install chromium` once and `npm run test:multiplayer`. Set `MULTIPLAYER_URL` to test a locally packaged server instead, or `CHROMIUM_PATH` to use an installed Chromium executable. The tests use separate browser contexts for the two players, including a touch viewport.
+For browser regression tests, run the server and Vite as above, then run `npx playwright install chromium` once and `npm run test:multiplayer`. Set `MULTIPLAYER_URL` to test a locally packaged server instead, or `CHROMIUM_PATH` to use an installed Chromium executable. The tests use separate browser contexts for up to six players, including a touch viewport.
 
 [Play the hosted game](https://word.es9.app)

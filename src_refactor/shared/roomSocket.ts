@@ -54,7 +54,7 @@ type SocketOptions<T> = {
   announce?: boolean;
   onMessage: (message: T) => void;
   onStatus: (ready: boolean) => void;
-  onEnd: (reason: "left" | "expired") => void;
+  onEnd: (reason: "left" | "expired" | "removed") => void;
 };
 
 /** Owns one transport. Neither a stale callback nor a hidden tab can retire its replacement. */
@@ -140,9 +140,9 @@ export function connectSocket<T>({ path, roomId, member, announce, onMessage, on
     };
     current.onclose = (event) => {
       if (current !== socket) return;
-      if (event.code === 4400 || event.code === 4401) {
+      if (event.code === 4400 || event.code === 4401 || event.code === 4403) {
         stop();
-        onEnd(leaving || event.code === 4400 ? "left" : "expired");
+        onEnd(event.code === 4403 ? "removed" : leaving || event.code === 4400 ? "left" : "expired");
       } else {
         retry();
       }

@@ -1,10 +1,13 @@
 package com.chicwordle.refactorserver.domain;
 
 import java.util.List;
+import java.util.Map;
 
-/** During play, rows belong only to the recipient. Completed results are the same for both players. */
+/** During play, rows belong only to the recipient. Completed results are shared by the room. */
 public record VersusRoomSnapshot(
     String roomId,
+    String hostPlayerId,
+    int playerCount,
     Phase status,
     int roundNumber,
     long serverNow,
@@ -21,7 +24,7 @@ public record VersusRoomSnapshot(
         int guesses, boolean finished, Long elapsedMillis, int totalWins
     ) {}
 
-    public record Results(String word, String winnerPlayerId, List<Score> scores) {}
+    public record Results(String word, String winnerPlayerId, List<Score> scores, Map<String, Integer> ranks) {}
 
     public record Score(
         String playerId, String username, Outcome outcome, long elapsedMillis,

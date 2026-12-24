@@ -2,6 +2,7 @@ import { chatMarkup, connectChat } from "../shared/chat";
 import { connectSocket, getMember, forgetMember, rememberMember, type Membership } from "../shared/roomSocket";
 import { createBoard } from "./board";
 import { el, formatTime, renderPlayers, renderRoom } from "./view";
+import { createSeatControls } from "./seats";
 import type { GameAction, GameEvent, Player, VersusRoomSnapshot } from "./types";
 import "./versus.css";
 
@@ -32,6 +33,7 @@ function showLanding(error = "") {
   nameInput.onfocus = () => nameInput.select();
   if (inviteCode && validCode.test(inviteCode)) {
     el("versus-create-room-btn").hidden = true;
+    el("playerCountField").hidden = true;
     el("joinDivider").textContent = "Your room code";
     el("changeRoom").hidden = false;
     el("welcome").textContent = "You’re invited to play. Pick a name and join.";
@@ -59,7 +61,9 @@ async function enterRoom(creating: boolean) {
   const response = await fetch(creating ? roomsUrl : `${roomsUrl}/${code}/join`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(creating ? { hostUsername: username } : { username }),
+    body: JSON.stringify(creating
+      ? { hostUsername: username, playerCount: Number(document.querySelector<HTMLInputElement>('[name="playerCount"]:checked')!.value) }
+      : { username }),
   });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
@@ -107,6 +111,7 @@ function openRoom(roomId: string, member: Membership, announce = false) {
   el("chatMount").innerHTML = chatMarkup;
   const chat = connectChat("/ws/versus/chat", roomId, member, announce);
   const board = createBoard(onKey);
+  const seats = createSeatControls(send);
   const draftKey = `versus-draft:${member.playerId}`;
   let snapshot: VersusRoomSnapshot | undefined;
   let me: Player | undefined;
@@ -137,6 +142,7 @@ function openRoom(roomId: string, member: Membership, announce = false) {
   function updateControls() {
     readyButton.disabled = !connected || !me;
     renameButton.disabled = !connected || !me;
+    seats.setConnected(connected);
     if (snapshot?.status === "ROUND_ACTIVE") board.draw(snapshot.rows, draft, Boolean(canPlay()));
   }
 
@@ -146,7 +152,7 @@ function openRoom(roomId: string, member: Membership, announce = false) {
     renderRoom(snapshot, me);
   }
 
-  // Keep receiving live state while the final tiles turn. The opponent can finish
+  // Keep receiving live state while the final tiles turn. Other players can finish
   // during this reveal, so decide between waiting and results only once it ends.
   async function finishBoard(round: number) {
     finishingRound = round;
@@ -200,6 +206,7 @@ function openRoom(roomId: string, member: Membership, announce = false) {
     clockOffset = next.serverNow - Date.now();
     me = mine;
     snapshot = next;
+    seats.update(next, mine);
     // A winning guess can arrive in the same message as the final scores.
     if (live && next.status === "ROUND_COMPLETE") board.draw(next.rows, "", false);
     updateClock();
@@ -235,7 +242,7 @@ function openRoom(roomId: string, member: Membership, announce = false) {
       chat.stop();
       forgetMember("versus", roomId);
       sessionStorage.removeItem(draftKey);
-      location.replace(location.pathname + (reason === "expired" ? "?expired=1" : ""));
+      location.replace(location.pathname + (reason === "left" ? "" : `?${reason}=1`));
     },
   });
 
@@ -296,4 +303,8 @@ function openRoom(roomId: string, member: Membership, announce = false) {
 
 const savedMember = inviteCode && validCode.test(inviteCode) ? getMember("versus", inviteCode) : null;
 if (inviteCode && savedMember) openRoom(inviteCode, savedMember);
-else showLanding(new URLSearchParams(location.search).has("expired") ? "This room is no longer available." : "");
+else {
+  const query = new URLSearchParams(location.search);
+  showLanding(query.has("removed") ? "The host removed your seat."
+    : query.has("expired") ? "This room or your saved seat is no longer available." : "");
+}

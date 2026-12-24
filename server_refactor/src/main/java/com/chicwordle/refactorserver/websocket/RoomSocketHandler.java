@@ -150,14 +150,8 @@ public abstract class RoomSocketHandler<T> extends TextWebSocketHandler {
     private void leaveRoom(Client<T> client) {
         chat(client, "leave", "left the room");
         leave(client.roomId(), client.playerId());
+        closeMembership(client.room(), client.playerId(), new CloseStatus(4400, "Left room"));
         Set<Client<T>> group = groups.get(client.room());
-        for (Client<T> other : List.copyOf(group)) {
-            if (other.playerId().equals(client.playerId())) {
-                group.remove(other);
-                clients.remove(other.socket());
-                close(other.socket(), new CloseStatus(4400, "Left room"));
-            }
-        }
         if (group.isEmpty()) {
             groups.remove(client.room());
             directory.markDormant(client.roomId());
@@ -166,10 +160,31 @@ public abstract class RoomSocketHandler<T> extends TextWebSocketHandler {
         }
     }
 
+    /** Called under the entry lock after revoking the seat, including when only chat is connected. */
+    protected final void seatRemoved(String roomId, String playerId, String name) {
+        Entry<T> room = directory.require(roomId);
+        closeMembership(room, playerId, new CloseStatus(4403, "Seat removed by host"));
+        broadcastChat(room, new ChatEnvelope("leave", name, playerId, "was removed by the host"));
+    }
+
+    private void closeMembership(Entry<T> room, String playerId, CloseStatus status) {
+        Set<Client<T>> group = groups.get(room);
+        for (Client<T> other : List.copyOf(group)) {
+            if (other.playerId().equals(playerId)) {
+                group.remove(other);
+                clients.remove(other.socket());
+                close(other.socket(), status);
+            }
+        }
+    }
+
     private void chat(Client<T> client, String type, String message) {
         String name = username(client.room().state(), client.playerId());
-        var envelope = new ChatEnvelope(type, name, client.playerId(), message);
-        for (Client<T> receiver : List.copyOf(groups.get(client.room()))) {
+        broadcastChat(client.room(), new ChatEnvelope(type, name, client.playerId(), message));
+    }
+
+    private void broadcastChat(Entry<T> room, ChatEnvelope envelope) {
+        for (Client<T> receiver : List.copyOf(groups.get(room))) {
             if (receiver.chat()) {
                 send(receiver.socket(), envelope);
             }

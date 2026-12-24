@@ -562,3 +562,111 @@ test("Versus broadcasts readiness, protects guesses, and shares results and rema
   await a.click("#versus-leave-btn");
   await a.waitForSelector("#landing");
 });
+
+async function createVersus(t, count) {
+  const host = await player(t, true);
+  await host.goto(base + "/versus_refactor/");
+  await host.fill("#versus-username-input", "Ava");
+  await host.getByRole("radio", { name: String(count), exact: true }).check();
+  await host.tap("#versus-create-room-btn");
+  await waitForConnections(host);
+  await waitForText(host, "#roundLabel", `1/${count}`);
+  return host;
+}
+
+async function joinVersus(t, invite, username) {
+  const guest = await player(t);
+  await guest.goto(invite);
+  assert.ok(await guest.isHidden("#playerCountField"));
+  await guest.fill("#versus-username-input", username);
+  await guest.click("#versus-join-room-btn");
+  await waitForConnections(guest);
+  return guest;
+}
+
+async function chooseSeat(host, name) {
+  await host.click("#manage-seats-btn");
+  assert.ok(await host.isDisabled("#remove-seat-btn"));
+  await host.getByRole("radio", { name }).check();
+  assert.ok(await host.locator("#manageSeats").evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth),
+    "Seat confirmation must fit inside the dialog without horizontal scrolling");
+  await host.click("#remove-seat-btn");
+}
+
+test("Versus host can shrink the lobby and remove an occupied seat without losing readiness", async t => {
+  for (const playerCount of [1, 7, 2.5]) {
+    const response = await fetch(base + "/api/versus/rooms", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hostUsername: "Ava", playerCount }),
+    });
+    assert.equal(response.status, 400);
+  }
+  const a = await createVersus(t, 4);
+  const b = await joinVersus(t, a.url(), "Blake");
+  const c = await joinVersus(t, a.url(), "Cam");
+  await a.reload();
+  await waitForConnections(a);
+  await a.setViewportSize({ width: 320, height: 568 });
+  assert.ok(await b.isHidden("#manage-seats-btn"));
+  await a.click("#versus-ready-btn");
+  await b.click("#versus-ready-btn");
+  await chooseSeat(a, /Empty seat/);
+  await waitForText(b, "#roundLabel", "3/3");
+  assert.equal(await b.getAttribute("#room", "data-phase"), "LOBBY");
+  await chooseSeat(a, /Cam/);
+  await waitForText(c, "#landingError", "host removed your seat");
+  await waitForText(b, "#readyStatus", "Starting");
+  await waitForText(b, "#textMessages", "removed by the host");
+  await b.click("#versus-ready-btn");
+  await waitForText(a, "#roundLabel", "2/2");
+  await a.click("#versus-leave-btn");
+  await waitForText(b, "#players", "Host");
+  await waitForText(b, "#roundLabel", "1/2");
+});
+
+test("Versus six-player race continues after a forfeit and releases results for an away seat", async t => {
+  const a = await createVersus(t, 6);
+  const players = [a];
+  for (const name of ["Blake", "Cam", "Dev", "Eli", "Fran"]) {
+    players.push(await joinVersus(t, a.url(), name));
+  }
+  const [host, guest, , , away, leaving] = players;
+  await waitForText(host, "#roundLabel", "6/6");
+  await Promise.all(players.slice(0, 5).map(p => p.click("#versus-ready-btn")));
+  await waitForText(leaving, "#readyStatus", "5 of 6");
+  assert.equal(await host.getAttribute("#room", "data-phase"), "LOBBY");
+  await leaving.click("#versus-ready-btn");
+  await Promise.all(players.map(p => p.waitForSelector("#race")));
+  assert.equal(await host.locator("#players .player").count(), 6);
+  for (const [width, height] of [[320, 568], [360, 670], [375, 812], [740, 390], [390, 844]]) {
+    await checkLayout(host, width, height);
+  }
+  await chat(guest, away);
+  await leaving.click("#versus-leave-btn");
+  await leaving.click("#forfeit");
+  await waitForText(host, "#textMessages", "left the room");
+  await lifecycle(away, "pagehide");
+  await waitForText(host, "#players", "Away");
+  await Promise.all(players.slice(0, 4).map(p => finishBoard(p)));
+  await waitForText(host, "#waiting", "Eli");
+  assert.ok(await host.isHidden("#results"));
+  await chooseSeat(host, /Eli.*Away/);
+  await host.waitForSelector("#roundToast");
+  for (const client of players.slice(0, 4)) await client.waitForSelector("#results");
+  assert.equal(await host.locator(".leaderboard li").count(), 6);
+  await waitForText(host, "#roundLabel", "6 players");
+  await waitForText(host, "#rematchHeading", "4/4 players");
+  assert.equal(await host.locator(".leaderboard .standing-stats", { hasText: "Forfeited" }).count(), 2);
+  for (const client of players.slice(1, 4)) {
+    assert.equal(await client.innerText("#results"), await host.innerText("#results"));
+  }
+  await host.click("#results summary");
+  assert.equal(await host.locator(".mini-board").count(), 6);
+  await lifecycle(away, "pageshow");
+  await waitForText(away, "#landingError", "saved seat is no longer available");
+  await Promise.all(players.slice(0, 4).map(p => p.click("#versus-ready-btn")));
+  await host.waitForSelector("#race");
+  await waitForText(host, "#roundLabel", "Round 2");
+  assert.equal(await host.locator("#players .player").count(), 4);
+  assert.equal(await host.textContent("#versus-board"), "");
+});

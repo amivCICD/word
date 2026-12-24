@@ -59,6 +59,16 @@ public class VersusWebSocketHandler extends RoomSocketHandler<VersusRoomState> {
             }
             case "guess" -> service.submitGuess(roomId, playerId, round,
                 payload.path("attempt").asInt(), payload.path("guess").asText());
+            case "removeSeat" -> {
+                // A lobby confirmation must never become a forfeit if a match starts in the meantime.
+                if (!state.phase().name().equals(payload.path("status").asText())) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "The room changed. Check the seats again.");
+                }
+                String target = payload.path("targetPlayerId").asText(null);
+                String name = service.removeSeat(roomId, playerId, target, round, payload.path("playerCount").asInt());
+                if (target != null) seatRemoved(roomId, target, name);
+                updateCountdown(roomId);
+            }
             case "rename" -> state.rename(playerId, payload.path("username").asText());
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown game event.");
         }

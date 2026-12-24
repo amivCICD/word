@@ -32,10 +32,13 @@ export type Results = {
   word: string;
   winnerPlayerId: string | null;
   scores: Score[];
+  ranks: Record<string, number>;
 };
 
 export type VersusRoomSnapshot = {
   roomId: string;
+  hostPlayerId: string;
+  playerCount: number;
   status: "LOBBY" | "COUNTDOWN" | "ROUND_ACTIVE" | "ROUND_COMPLETE";
   roundNumber: number;
   serverNow: number;
@@ -52,4 +55,5 @@ export type GameEvent =
 export type GameAction =
   | { type: "ready"; roundNumber: number; ready: boolean }
   | { type: "rename"; username: string }
+  | { type: "removeSeat"; roundNumber: number; playerCount: number; status: VersusRoomSnapshot["status"]; targetPlayerId?: string }
   | { type: "guess"; roundNumber: number; attempt: number; guess: string };

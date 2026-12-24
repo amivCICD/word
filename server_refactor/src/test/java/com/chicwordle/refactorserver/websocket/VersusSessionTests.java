@@ -68,6 +68,21 @@ class VersusSessionTests {
         b = game(guest);
     }
 
+    private void group(int size) throws IOException {
+        a.send(Map.of("type", "leave"));
+        host = service.createRoom("Ava", size);
+        code = host.snapshot().roomId();
+        a = game(host);
+        join();
+    }
+
+    private void removeSeat(TestSocket actor, int size, String targetId) throws IOException {
+        var message = mapper.createObjectNode().put("type", "removeSeat")
+            .put("roundNumber", 1).put("playerCount", size).put("status", service.snapshot(code, null).status().name());
+        if (targetId != null) message.put("targetPlayerId", targetId);
+        actor.send(message);
+    }
+
     private void ready(TestSocket client, boolean ready) throws IOException {
         client.send(Map.of("type", "ready", "ready", ready, "roundNumber", 1));
     }
@@ -88,6 +103,152 @@ class VersusSessionTests {
 
     private void guess(TestSocket client, int attempt, String guess) throws IOException {
         client.send(Map.of("type", "guess", "roundNumber", 1, "attempt", attempt, "guess", guess));
+    }
+
+    @Test
+    void onlyHostCanCloseAnOpenSeatAndReadyPlayersStartWithoutVotingAgain() throws IOException {
+        assertThatThrownBy(() -> service.createRoom("Ava", 1)).isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> service.createRoom("Ava", 7)).isInstanceOf(ResponseStatusException.class);
+        group(4);
+        assertThat(guest.snapshot().hostPlayerId()).isEqualTo(host.playerId());
+        ready(a, true);
+        ready(b, true);
+        assertThat(countdowns).isEmpty();
+        removeSeat(b, 4, null);
+        assertThat(b.last().path("message").asText()).contains("host");
+        removeSeat(a, 4, host.playerId());
+        assertThat(a.last().path("type").asText()).isEqualTo("error");
+        removeSeat(a, 4, null);
+        assertThat(b.last().at("/snapshot/playerCount").asInt()).isEqualTo(3);
+        removeSeat(a, 4, null); // delayed duplicate
+        assertThat(countdowns).isEmpty();
+        removeSeat(a, 3, null);
+        assertStatus("COUNTDOWN");
+        assertThat(countdowns).hasSize(1);
+        ready(b, false);
+        removeSeat(a, 2, null);
+        assertThat(a.last().path("type").asText()).isEqualTo("error");
+        assertThat(service.snapshot(code, null).playerCount()).isEqualTo(2);
+    }
+
+    @Test
+    void aRemovedSeatLosesEverySocketAndTokenAndTheHostRoleSurvivesARefresh() throws IOException {
+        group(3);
+        var other = service.joinRoom(code, "Cal");
+        var c = game(other);
+        var second = game(other);
+        var chat = new TestSocket(handler, "/ws/versus/chat", code, other.resumeToken());
+        var remainingChat = new TestSocket(handler, "/ws/versus/chat", code, guest.resumeToken());
+        a.disconnect();
+        a = game(host);
+        assertThat(a.last().at("/snapshot/hostPlayerId").asText()).isEqualTo(host.playerId());
+        removeSeat(b, 3, other.playerId());
+        assertThat(c.closeStatus).isNull();
+        ready(a, true);
+        ready(b, true);
+        removeSeat(a, 3, other.playerId());
+        assertStatus("COUNTDOWN");
+        assertThat(b.last().at("/snapshot/players")).hasSize(2);
+        for (var socket : List.of(c, second, chat)) assertThat(socket.closeStatus.getCode()).isEqualTo(4403);
+        assertThat(game(other).closeStatus.getCode()).isEqualTo(4401);
+        assertThat(remainingChat.last().path("username").asText()).isEqualTo("Cal");
+        assertThat(remainingChat.last().path("message").asText()).contains("removed");
+        a.send(Map.of("type", "leave"));
+        assertThat(b.last().at("/snapshot/hostPlayerId").asText()).isEqualTo(guest.playerId());
+        assertThat(b.last().at("/snapshot/status").asText()).isEqualTo("LOBBY");
+    }
+
+    @Test
+    void leavingHostHandsOffToAConnectedPlayerWhoCanFinishTheMatch() throws IOException {
+        group(3);
+        var third = service.joinRoom(code, "Cal");
+        var c = game(third);
+        for (var client : List.of(a, b, c)) ready(client, true);
+        now += 5_000;
+        countdowns.get(0).run();
+        b.disconnect();
+        a.send(Map.of("type", "leave"));
+        assertThat(c.last().at("/snapshot/status").asText()).isEqualTo("ROUND_ACTIVE");
+        assertThat(c.last().at("/snapshot/hostPlayerId").asText()).isEqualTo(third.playerId());
+        c.send(Map.of("type", "removeSeat", "roundNumber", 1, "playerCount", 2,
+            "status", "LOBBY", "targetPlayerId", guest.playerId()));
+        assertThat(c.last().path("type").asText()).isEqualTo("error");
+        removeSeat(c, 2, guest.playerId());
+        var result = c.last().at("/snapshot/results");
+        assertThat(result.at("/winnerPlayerId").asText()).isEqualTo(third.playerId());
+        assertThat(result.at("/scores/0/outcome").asText()).isEqualTo("WON_BY_FORFEIT");
+        assertThat(result.at("/scores")).hasSize(3);
+        assertThat(service.snapshot(code, null).results()).isNull();
+        assertThat(service.joinRoom(code, "New").snapshot().results()).isNull();
+    }
+
+    @Test
+    void sixPlayersShareStandingsAndTiedRanksButKeepGuessesPrivate() throws IOException {
+        group(6);
+        var clients = new ArrayList<>(List.of(a, b));
+        for (String name : List.of("Cal", "Dee", "Eli", "Fran")) clients.add(game(service.joinRoom(code, name)));
+        assertThatThrownBy(() -> service.joinRoom(code, "Extra")).isInstanceOf(ResponseStatusException.class);
+        for (var client : clients) ready(client, true);
+        now += 5_000;
+        countdowns.get(0).run();
+        guess(a, 1, "crane");
+        guess(b, 1, "crane");
+        for (var client : clients.subList(2, 6)) {
+            assertThat(client.last().at("/snapshot/rows")).isEmpty();
+            assertThat(client.last().at("/snapshot/results").isNull()).isTrue();
+            now += 1_000;
+            guess(client, 1, "crane");
+        }
+        var result = a.last().at("/snapshot/results");
+        assertThat(result.path("scores")).hasSize(6);
+        assertThat(result.path("winnerPlayerId").isNull()).isTrue();
+        for (int i = 0; i < 6; i++) {
+            assertThat(clients.get(i).last().at("/snapshot/results")).isEqualTo(result);
+            var id = result.path("scores").get(i).path("playerId").asText();
+            assertThat(result.path("ranks").path(id).asInt()).isEqualTo(i < 2 ? 1 : i + 1);
+        }
+    }
+
+    @Test
+    void forfeitsDoNotStopOtherPlayersAndRemovingAnAwaySeatUnblocksResults() throws IOException {
+        group(4);
+        var third = service.joinRoom(code, "Cal");
+        var c = game(third);
+        var d = game(service.joinRoom(code, "Dee"));
+        for (var socket : List.of(a, b, c, d)) ready(socket, true);
+        now += 5_000;
+        countdowns.get(0).run();
+        guess(d, 1, "crate");
+        d.send(Map.of("type", "leave"));
+        assertStatus("ROUND_ACTIVE");
+        assertThat(service.snapshot(code, null).playerCount()).isEqualTo(3);
+        assertThatThrownBy(() -> service.joinRoom(code, "New")).isInstanceOf(ResponseStatusException.class);
+        c.disconnect();
+        now += 1_000;
+        guess(b, 1, "crane");
+        removeSeat(a, 3, guest.playerId());
+        assertThat(a.last().path("type").asText()).isEqualTo("error");
+        now += 1_000;
+        guess(a, 1, "crane");
+        assertStatus("ROUND_ACTIVE");
+        removeSeat(a, 3, third.playerId());
+        assertStatus("ROUND_COMPLETE");
+        var result = a.last().at("/snapshot/results");
+        assertThat(result).isEqualTo(b.last().at("/snapshot/results"));
+        assertThat(result.at("/winnerPlayerId").asText()).isEqualTo(guest.playerId());
+        assertThat(result.path("scores")).hasSize(4);
+        for (int i : List.of(2, 3)) {
+            assertThat(result.path("scores").get(i).path("outcome").asText()).isEqualTo("FORFEIT");
+            assertThat(result.path("scores").get(i).path("points").asInt()).isZero();
+        }
+        assertThat(game(third).closeStatus.getCode()).isEqualTo(4401);
+        ready(a, true);
+        ready(b, true);
+        now += 5_000;
+        countdowns.get(1).run();
+        assertStatus("ROUND_ACTIVE");
+        b.send(Map.of("type", "leave"));
+        assertThat(a.last().at("/snapshot/results/scores")).hasSize(2);
     }
 
     @Test

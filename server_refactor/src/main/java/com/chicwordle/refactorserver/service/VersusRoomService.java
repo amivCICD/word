@@ -28,6 +28,10 @@ public class VersusRoomService {
     }
 
     public JoinedRoom<VersusRoomSnapshot> createRoom(String name) {
+        return createRoom(name, 2);
+    }
+
+    public JoinedRoom<VersusRoomSnapshot> createRoom(String name, int playerCount) {
         String code;
         do {
             StringBuilder builder = new StringBuilder();
@@ -37,7 +41,7 @@ public class VersusRoomService {
             code = builder.toString();
         } while (rooms.find(code) != null);
 
-        var state = new VersusRoomState(code, words.getRandomRoomWord().toUpperCase(Locale.ROOT));
+        var state = new VersusRoomState(code, words.getRandomRoomWord().toUpperCase(Locale.ROOT), playerCount);
         String playerId = state.join(name);
         var entry = rooms.create(code, state);
         synchronized (entry) {
@@ -87,5 +91,12 @@ public class VersusRoomService {
         if (entry.state().leave(playerId, clock.millis())) {
             rooms.delete(code);
         }
+    }
+
+    public String removeSeat(String code, String hostId, String targetId, int round, int playerCount) {
+        var entry = rooms.require(code);
+        String name = entry.state().removeSeat(hostId, targetId, round, playerCount, clock.millis());
+        if (targetId != null) entry.revoke(targetId);
+        return name;
     }
 }

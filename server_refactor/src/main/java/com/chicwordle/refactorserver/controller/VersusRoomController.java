@@ -13,11 +13,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.chicwordle.refactorserver.domain.CreateRoomRequest;
 import com.chicwordle.refactorserver.domain.JoinRoomRequest;
 import com.chicwordle.refactorserver.domain.JoinedRoom;
 import com.chicwordle.refactorserver.domain.VersusRoomSnapshot;
 import com.chicwordle.refactorserver.service.VersusRoomService;
+import com.fasterxml.jackson.databind.JsonNode;
 
 @RestController
 @RequestMapping("/api/versus/rooms")
@@ -33,9 +33,16 @@ public class VersusRoomController {
         return service.snapshot(roomId, null);
     }
 
+    public record CreateVersusRoomRequest(String hostUsername, JsonNode playerCount) {}
+
     @PostMapping
-    public JoinedRoom<VersusRoomSnapshot> createRoom(@RequestBody CreateRoomRequest request) {
-        return service.createRoom(request.hostUsername());
+    public JoinedRoom<VersusRoomSnapshot> createRoom(@RequestBody CreateVersusRoomRequest request) {
+        JsonNode count = request.playerCount();
+        if (count == null || count.isNull()) return service.createRoom(request.hostUsername());
+        if (!count.isIntegralNumber() || !count.canConvertToInt()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a whole number of players.");
+        }
+        return service.createRoom(request.hostUsername(), count.intValue());
     }
 
     @PostMapping("/{roomId}/join")
