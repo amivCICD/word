@@ -24,23 +24,62 @@ jobs:
   stop_and_run:
     runs-on: self-hosted
     needs: build
+    concurrency: chicwordle-home-server
 
     env:
       IMAGE: artimusmaximus/chicwordle:latest
       CONTAINER: chicwordle
       PORT: 1985
+      DATA_VOLUME: chicwordle-data
 
     steps:
       - name: Pull latest image
         run: docker pull $IMAGE
 
-      - name: Shut down current container
+      - name: Preserve SQLite history when switching to the named volume
+        shell: bash
         run: |
-          docker stop $CONTAINER || true
-          docker rm $CONTAINER || true
+          if ! docker container inspect "$CONTAINER" >/dev/null 2>&1; then
+            exit 0
+          fi
+
+          current=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/server"}}{{.Name}}{{end}}{{end}}' "$CONTAINER")
+          if [[ "$current" != "$DATA_VOLUME" ]]; then
+            # Populate an empty volume with the new image's compact dictionary.
+            docker run --rm --network none -v "$DATA_VOLUME:/app/server" \
+              --entrypoint /bin/sh "$IMAGE" -c 'test -s /app/server/chicwordle.db'
+            docker run --rm --network none node:24-alpine node -e "require('node:sqlite')"
+          fi
+
+          docker stop "$CONTAINER"
+          trap 'docker start "$CONTAINER"' ERR
+          if [[ "$current" != "$DATA_VOLUME" ]]; then
+            backup=$(mktemp -d "$HOME/chicwordle-pre-volume.XXXXXXXX")
+            docker cp "$CONTAINER:/app/server/." "$backup/"
+            echo "Saved the previous database in $backup"
+
+            # Import usage without replacing the current dictionary with the old duplicate rows.
+            docker run --rm -i --network none -v "$DATA_VOLUME:/data" \
+              --mount "type=bind,src=$backup,dst=/backup,readonly" node:24-alpine node <<'JS'
+            const { DatabaseSync } = require('node:sqlite');
+            const db = new DatabaseSync('/data/chicwordle.db');
+            db.exec("ATTACH DATABASE '/backup/chicwordle.db' AS previous");
+            db.exec('BEGIN');
+            db.exec('UPDATE main.words SET used = 1 WHERE word IN (SELECT word FROM previous.words WHERE used = 1)');
+            if (db.prepare("SELECT 1 FROM previous.sqlite_master WHERE type='table' AND name='daily_words'").get()) {
+              db.exec('CREATE TABLE IF NOT EXISTS main.daily_words (day TEXT NOT NULL PRIMARY KEY, word TEXT NOT NULL COLLATE NOCASE UNIQUE)');
+              db.exec('INSERT INTO main.daily_words SELECT day, word FROM previous.daily_words EXCEPT SELECT day, word FROM main.daily_words');
+            }
+            db.exec('COMMIT');
+            db.close();
+          JS
+          fi
+          docker rm "$CONTAINER"
 
       - name: Start new container
-        run: docker run -d --restart unless-stopped --name $CONTAINER -p $PORT:$PORT $IMAGE
+        run: |
+          docker run -d --restart unless-stopped --name "$CONTAINER" \
+            -p "$PORT:$PORT" -v "$DATA_VOLUME:/app/server" "$IMAGE"
 
       - name: Cleanup old Images
         run: docker image prune -af

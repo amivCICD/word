@@ -28,8 +28,6 @@ The active server reads the existing SQLite database at `../server/chicwordle.db
 
 Both daily-word endpoints use the server's calendar date. On the first request, SQLite records that date's answer in `daily_words` and marks it used in one transaction. The server caches the answer after commit. Replays and multiplayer can still draw from the whole dictionary.
 
-Restarting with the same database preserves the day's answer. The current deployment replaces the container and its database with the copy from the image. Keeping history across deployments requires persistent storage.
-
 The bundled database is already compacted. For a separate copy of the old database, stop the app and back up the file first. From the repository root, run the following against the offline copy.
 
 ```bash
@@ -37,6 +35,14 @@ sqlite3 -bail /path/to/chicwordle.db < server_refactor/sql/compact-words.sql
 ```
 
 The script keeps the first ID for each word, preserves its used flag if any copy was used, and enforces one row per five-letter word. The old flags contain no dates, so dated history begins with the first daily request after the upgrade.
+
+## Docker persistence
+
+Run `docker compose up -d --build` to serve the app on port 1985. Compose and the GitHub Actions deployment both mount the Docker volume `chicwordle-data` at `/app/server`. Use one deployment method at a time on the same Docker host. Docker creates the volume automatically and seeds an empty volume with the image's `chicwordle.db`.
+
+On the first GitHub Actions deployment from the old container, the workflow stops the game and saves its database directory under `$HOME/chicwordle-pre-volume.*` on the self-hosted runner. The job logs the exact path. A temporary `node:24-alpine` container imports usage flags and any dated answers into the compact dictionary. If the import fails, the workflow restarts the old container. Compose by itself does not import a previous container's data.
+
+Later deployments reuse the volume. Apply future dictionary or schema changes to the persistent database after backing it up. Rebuilding the image leaves the existing data in place. Use `docker compose down` to stop Compose. Adding `-v` would delete the database volume.
 
 ## Versus Mode
 
