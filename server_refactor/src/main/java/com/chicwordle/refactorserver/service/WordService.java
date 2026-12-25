@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.chicwordle.refactorserver.domain.WordOfDayResponse;
+import com.chicwordle.refactorserver.store.DailyWordStore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -31,44 +32,21 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 public class WordService {
     private final String sqliteUrl;
     private final ObjectMapper objectMapper;
-    private String dailyWord;
-    private LocalDate lastGeneratedDate;
+    private final DailyWordStore dailyWords;
     private static final String DICTIONARY_API = "https://dictionaryapi.com/api/v3/references/thesaurus/json/";
     private static final String DICTIONARY_API_KEY = "?key=d465c9ab-7253-4549-aa42-8700856c931d";
 
     public WordService(@Value("${app.sqlite.path}") String sqlitePath, ObjectMapper objectMapper) {
         this.sqliteUrl = "jdbc:sqlite:" + Path.of(sqlitePath).normalize();
         this.objectMapper = objectMapper;
+        this.dailyWords = new DailyWordStore(sqliteUrl);
     }
 
     public WordOfDayResponse getWordOfTheDay() {
-        LocalDate today = LocalDate.now();
-        if (dailyWord != null && today.equals(lastGeneratedDate)) {
-            return new WordOfDayResponse(dailyWord);
-        }
-
-        String selectSql = "SELECT id, word FROM words WHERE used != 1 ORDER BY RANDOM() LIMIT 1;";
-        String updateSql = "UPDATE words SET used = 1 WHERE id = ?;";
-
-        try (
-            Connection connection = DriverManager.getConnection(sqliteUrl);
-            PreparedStatement selectStatement = connection.prepareStatement(selectSql);
-            var resultSet = selectStatement.executeQuery()
-        ) {
-            if (!resultSet.next()) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No unused words available");
-            }
-
-            int id = resultSet.getInt("id");
-            dailyWord = resultSet.getString("word");
-            lastGeneratedDate = today;
-
-            try (PreparedStatement updateStatement = connection.prepareStatement(updateSql)) {
-                updateStatement.setInt(1, id);
-                updateStatement.executeUpdate();
-            }
-
-            return new WordOfDayResponse(dailyWord);
+        try {
+            return dailyWords.wordFor(LocalDate.now())
+                .map(WordOfDayResponse::new)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No unused words available"));
         } catch (SQLException exception) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Unable to load word of the day", exception);
         }

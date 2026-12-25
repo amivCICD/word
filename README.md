@@ -24,6 +24,20 @@ To serve the built site from Spring Boot, run `npm run buildCSS` and `npm run bu
 
 The active server reads the existing SQLite database at `../server/chicwordle.db` relative to `server_refactor/`. Use `app.sqlite.path` to point to another copy. The original `server/` module is kept for comparison and lacks the current room APIs.
 
+## Daily words and SQLite
+
+Both daily-word endpoints use the server's calendar date. On the first request, SQLite records that date's answer in `daily_words` and marks it used in one transaction. The server caches the answer after commit. Replays and multiplayer can still draw from the whole dictionary.
+
+Restarting with the same database preserves the day's answer. The current deployment replaces the container and its database with the copy from the image. Keeping history across deployments requires persistent storage.
+
+The bundled database is already compacted. For a separate copy of the old database, stop the app and back up the file first. From the repository root, run the following against the offline copy.
+
+```bash
+sqlite3 -bail /path/to/chicwordle.db < server_refactor/sql/compact-words.sql
+```
+
+The script keeps the first ID for each word, preserves its used flag if any copy was used, and enforces one row per five-letter word. The old flags contain no dates, so dated history begins with the first daily request after the upgrade.
+
 ## Versus Mode
 
 Choose **2 to 6 players**, including yourself, when creating a room. Share its link or six-character code. Everyone can see who's ready. A five-second countdown starts when every seat is filled and all players are online and ready. Anyone can cancel it with **Unready**.
